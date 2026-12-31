@@ -18,11 +18,13 @@ protected:
 
   float label_width(const ui_style& style) const
   {
+    if (!m_name || !*m_name)
+      return 0.f;
     auto width = style.measure_text(m_name, get_font(style)) + style.m_padding;
     return width > 100.f ? width : 100.f;
   }
 
-  ui_dimension field_area(const ui_style& style, float reserve = 0.f)
+  ui_dimension field_area(const ui_style& style, float reserve = 0.f) const
   {
     auto area = get_dimensions();
     auto label = label_width(style);
@@ -38,7 +40,7 @@ protected:
   }
 
 public:
-  void set_value_font(ui_font font) { m_value_font = font; }
+  void set_value_font(ui_font font) { m_value_font = font; invalidate_layout(); }
 
   ui_font get_value_font(const ui_style& style) const
   {

@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <string>
+
 struct ui_font
 {
   const char* m_family;
@@ -230,6 +232,8 @@ public:
 
 };
 
+enum class ui_align { left, center, right };
+
 enum ui_buttons
 {
   ui_button_left,
@@ -257,11 +261,26 @@ struct ui_keymap
   ui_keys	keys[256];
 };
 
+enum ui_key
+{
+  ui_key_none = 0, ui_key_backspace = 8, ui_key_tab = 9, ui_key_enter = 13,
+  ui_key_shift = 16, ui_key_ctrl = 17, ui_key_alt = 18, ui_key_escape = 27,
+  ui_key_space = 32, ui_key_page_up = 33, ui_key_page_down = 34,
+  ui_key_end = 35, ui_key_home = 36, ui_key_left = 37, ui_key_up = 38,
+  ui_key_right = 39, ui_key_down = 40, ui_key_insert = 45, ui_key_delete = 46,
+  ui_key_f1 = 112, ui_key_f12 = 123
+};
+
 struct ui_input
 {
   ui_mouse mouse;
   ui_keymap keymap;
   bool handled;
+  int key;
+  bool shift, ctrl, alt;
+  std::string text;
+  bool focus_lost;
+  bool keyboard() const { return key != 0 || !text.empty(); }
 };
 
 #define UI_IN_AREA(mouse, dimension) (mouse.pos_x > dimension.m_x) \

@@ -2,6 +2,7 @@
 
 #include "ui_draw.h"
 #include <memory>
+#include <functional>
 
 class ui_style
 {
@@ -32,6 +33,22 @@ public:
   float m_group_rounding = 0.f;
   float m_padding = 5.f;
   float m_control_height = 15.f;
+
+  std::size_t layout_key() const
+  {
+    std::size_t key = std::hash<const void*>()(m_metrics.get());
+    auto mix = [&](std::size_t value) { key ^= value + 0x9e3779b9u + (key << 6) + (key >> 2); };
+    for (auto value : {m_padding, m_control_height, m_window_title_height, m_window_min_width, m_window_min_height})
+      mix(std::hash<float>()(value));
+    mix(m_window_min_dynamic);
+    for (const auto* font : {&m_font, &m_title_font, &m_tab_font, &m_value_font})
+    {
+      mix(std::hash<const void*>()(font->m_family));
+      mix(font->m_size);
+      mix(font->m_bold | (font->m_italic << 1));
+    }
+    return key;
+  }
 
   ui_color text_tint(float weight) const
   {

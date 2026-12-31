@@ -4,9 +4,31 @@
 #include "ui_style.h"
 #include "ui_draw.h"
 #include <memory>
+#include <functional>
+#include <string>
+#include <vector>
+
+class ui_form;
 
 class ui_object
 {
+  friend class ui_form;
+  ui_object* m_parent = nullptr;
+  bool m_visible = true;
+  bool m_enabled = true;
+  bool m_focusable = false;
+  bool m_focused = false;
+  bool m_hovered = false;
+  bool m_layout_dirty = true;
+  bool m_inline = false;
+  float m_width = 0.f;
+  float m_spacing = -1.f;
+  ui_align m_alignment = ui_align::left;
+  std::function<void()> m_change, m_enter;
+  std::function<void(bool)> m_hover, m_focus;
+  std::string m_tooltip;
+  std::vector<std::pair<std::string, std::function<void()>>> m_menu;
+  ui_form* form();
   ui_dimension m_dimensions;
   ui_dimension m_parent_dimensions;
 
@@ -27,6 +49,9 @@ class ui_object
 
 protected:
   ui_font ui_style::*m_font_role = &ui_style::m_font;
+  void notify_change();
+  void notify_enter();
+  virtual void focus_changed(bool) {}
 
   // Tracks the left button state as seen by this object and reports whether
   // this event is a fresh press (up -> down transition). Interactions must
@@ -41,6 +66,45 @@ public:
 
   ui_object();
   virtual ~ui_object() = default;
+
+  bool get_visible() const { return m_visible; }
+  bool get_enabled() const { return m_enabled; }
+  void set_visible(bool visible);
+  void set_enabled(bool enabled);
+  void set_focusable(bool value) { m_focusable = value; }
+  bool get_focusable() const { return m_focusable; }
+  bool get_focused() const { return m_focused; }
+  bool get_hovered() const { return m_hovered; }
+  void focus();
+  void blur();
+  virtual bool accepts_tab() const { return false; }
+  virtual void cancel_input();
+  virtual bool children_active() const { return true; }
+  virtual ui_dimension hit_area();
+  virtual bool popup_hit(const ui_mouse&) const { return false; }
+  void set_inline(bool value = true) { if (m_inline != value) { m_inline = value; invalidate_layout(); } }
+  bool get_inline() const { return m_inline; }
+  void set_width(float width) { if (m_width != width) { m_width = width; invalidate_layout(); } }
+  float get_width() const { return m_width; }
+  void set_auto_width(bool value = true) { set_width(value ? -1.f : 0.f); }
+  void set_alignment(ui_align value) { if (m_alignment != value) { m_alignment = value; invalidate_layout(); } }
+  ui_align get_alignment() const { return m_alignment; }
+  void set_spacing(float gap) { if (m_spacing != gap) { m_spacing = gap; invalidate_layout(); } }
+  float get_spacing() const { return m_spacing; }
+  void set_parent(ui_object* parent);
+  ui_object* get_parent() const { return m_parent; }
+  void invalidate_layout();
+  bool layout_dirty() const { return m_layout_dirty; }
+  void layout_clean() { m_layout_dirty = false; }
+  void on_change(std::function<void()> cb) { m_change = std::move(cb); }
+  void on_enter(std::function<void()> cb) { m_enter = std::move(cb); }
+  void on_focus(std::function<void(bool)> cb) { m_focus = std::move(cb); }
+  void on_hover(std::function<void(bool)> cb) { m_hover = std::move(cb); }
+  void set_tooltip(std::string text) { m_tooltip = std::move(text); }
+  void context_action(std::string label, std::function<void()> action)
+  {
+    m_menu.emplace_back(std::move(label), std::move(action));
+  }
 
   /// Getter / Setters
 
@@ -62,27 +126,27 @@ public:
   bool get_render_last();
   void set_render_last(bool render_last);
 
-  bool get_selected();
+  bool get_selected() const;
   void set_selected(bool selected);
 
-  ui_dimension get_dimensions();
+  ui_dimension get_dimensions() const;
   void set_dimensions(ui_dimension dimension);
 
-  ui_dimension get_parent_dimensions();
+  ui_dimension get_parent_dimensions() const;
   void set_parent_dimensions(ui_dimension dimension);
 
-  std::shared_ptr<ui_style> get_style();
+  std::shared_ptr<ui_style> get_style() const;
   void set_style(std::shared_ptr<ui_style> style);
 
-  void set_font(ui_font font) { m_font = font; }
-  void set_font_size(int size) { m_font.m_size = size; }
+  void set_font(ui_font font) { m_font = font; invalidate_layout(); }
+  void set_font_size(int size) { m_font.m_size = size; invalidate_layout(); }
   ui_font get_font(const ui_style& style) const;
   virtual float get_row_height(const ui_style& style) const;
   float get_tab_height() const { return m_tab_height; }
   void set_tab_height(float height) { m_tab_height = height; }
 
-  ui_input get_input();
-  void set_input(ui_input input);
+  const ui_input& get_input() const;
+  void set_input(const ui_input& input);
 
   /// All functions below must be called by user
   virtual void input(ui_input& input) = 0;

@@ -42,6 +42,20 @@ ui_node_port ui_node::get_port(int index) const
   return m_ports[static_cast<size_t>(index)];
 }
 
+void ui_node::cancel_input()
+{
+  m_dragging = false;
+  ui_parent::cancel_input();
+}
+
+bool ui_node::port_visible(int index) const
+{
+  if (!get_visible() || index < 0 || index >= get_port_count())
+    return false;
+  auto row = m_ports[index].m_row;
+  return row >= 0 && static_cast<size_t>(row) < get_children().size() && get_children()[row]->get_visible();
+}
+
 void ui_node::get_port_pos(int index, float& out_x, float& out_y)
 {
   auto style = get_style();
@@ -127,6 +141,8 @@ bool ui_node::think(std::shared_ptr<ui_style> style_ptr)
   auto width = m_width;
   for (const auto& child : get_children())
   {
+    if (!child->get_visible())
+      continue;
     auto row = child->get_dimensions();
     row.m_h = child->get_row_height(*style_ptr);
     child->set_dimensions(row);
@@ -143,6 +159,8 @@ bool ui_node::think(std::shared_ptr<ui_style> style_ptr)
   set_dimensions(dim);
   for (const auto& child : get_children())
   {
+    if (!child->get_visible())
+      continue;
     auto row_height = child->get_dimensions().m_h;
     child->set_parent_dimensions(dim);
     child->set_dimensions(ui_dimension(dim.m_x + style_ptr->m_padding, dim.m_y + offset,
@@ -182,6 +200,8 @@ void ui_node::render(std::shared_ptr<ui_draw> draw_ptr)
   {
     float px = 0.f;
     float py = 0.f;
+    if (!port_visible(i))
+      continue;
     get_port_pos(i, px, py);
     draw_ptr->draw_circle(px, py, 4.f, style->m_foreground);
     draw_ptr->draw_circle(px, py, 2.5f, style->m_text);

@@ -1,39 +1,34 @@
 CXX := clang++
+CXXFLAGS := -std=c++11 -Wall -Wextra -Wno-unused-parameter
 BUILD_DIR := build
 MACOS_APP := $(BUILD_DIR)/bad-ui-macos
+COMMON_SRC := src/demo.cpp $(filter-out src/ui_win_input.cpp,$(wildcard src/ui_*.cpp))
+OBJECTS := $(patsubst src/%.cpp,$(BUILD_DIR)/%.o,$(COMMON_SRC))
+TESTS := $(patsubst tests/%.cpp,$(BUILD_DIR)/%,$(wildcard tests/*_repro.cpp))
 
-COMMON_SRC := \
-	src/demo.cpp \
-	src/ui_object.cpp \
-	src/ui_parent.cpp \
-	src/ui_form.cpp \
-	src/ui_tab.cpp \
-	src/ui_group.cpp \
-	src/ui_columns.cpp \
-	src/ui_checkbox.cpp \
-	src/ui_button.cpp \
-	src/ui_text.cpp \
-	src/ui_plot.cpp \
-	src/ui_frame_stats.cpp \
-	src/ui_separator.cpp \
-	src/ui_swatch.cpp \
-	src/ui_node.cpp \
-	src/ui_canvas.cpp \
-	src/ui_slider.cpp \
-	src/ui_dropdown.cpp \
-	src/ui_color_picker.cpp
-
-.PHONY: macos clean
+.PHONY: macos clean test
 
 macos: $(MACOS_APP)
 
 $(BUILD_DIR):
-	mkdir -p $(BUILD_DIR)
+	mkdir -p $@
 
-$(MACOS_APP): src/main_macos.mm $(COMMON_SRC) $(wildcard src/*.h) | $(BUILD_DIR)
-	$(CXX) -std=c++11 -Wall -Wextra -Wno-unused-parameter \
-		src/main_macos.mm $(COMMON_SRC) \
-		-framework Cocoa -o $(MACOS_APP)
+$(BUILD_DIR)/%.o: src/%.cpp | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -MMD -MP -c $< -o $@
+
+$(BUILD_DIR)/main_macos.o: src/main_macos.mm | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -MMD -MP -c $< -o $@
+
+$(MACOS_APP): $(BUILD_DIR)/main_macos.o $(OBJECTS)
+	$(CXX) $^ -framework Cocoa -o $@
+
+$(BUILD_DIR)/%_repro: tests/%_repro.cpp $(OBJECTS) | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) $< $(OBJECTS) -o $@
+
+test: $(TESTS)
+	@set -e; for test in $(TESTS); do echo "$$test"; "$$test"; done
 
 clean:
 	rm -rf $(BUILD_DIR)
+
+-include $(OBJECTS:.o=.d) $(BUILD_DIR)/main_macos.d

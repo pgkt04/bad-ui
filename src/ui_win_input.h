@@ -2,15 +2,24 @@
 
 #ifdef _WIN32
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "ui_defs.h"
-#include <cstdint>
 #include <Windows.h>
 
 namespace win_input
 {
-  // windows implementation of getting the input handler
-  //
-  ui_input get_input(UINT message, WPARAM wParam, LPARAM lParam);
+  class reader
+  {
+    WCHAR m_high_surrogate = 0;
+
+  public:
+    ui_input event = {};
+
+    // One reader per window. Zero means no event; Win32 can coalesce repeats.
+    unsigned get_input(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
+  };
 }
 
 #endif

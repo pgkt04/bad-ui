@@ -151,6 +151,16 @@
     <ClCompile Include="ui_color_picker.cpp" />
     <ClCompile Include="ui_columns.cpp" />
     <ClCompile Include="ui_dropdown.cpp" />
+    <ClCompile Include="ui_builder.cpp" />
+    <ClCompile Include="ui_section.cpp" />
+    <ClCompile Include="ui_edit.cpp" />
+    <ClCompile Include="ui_misc.cpp" />
+    <ClCompile Include="ui_table.cpp" />
+    <ClCompile Include="ui_tree.cpp" />
+    <ClCompile Include="ui_console.cpp" />
+    <ClCompile Include="ui_inspector.cpp" />
+    <ClCompile Include="ui_diagnostics.cpp" />
+    <ClCompile Include="ui_workspace.cpp" />
     <ClCompile Include="ui_form.cpp" />
     <ClCompile Include="ui_group.cpp" />
     <ClCompile Include="ui_parent.cpp" />
@@ -192,6 +202,17 @@
     <ClInclude Include="ui_draw.h" />
     <ClInclude Include="ui_style.h" />
     <ClInclude Include="ui.h" />
+    <ClInclude Include="ui_builder.h" />
+    <ClInclude Include="ui_section.h" />
+    <ClInclude Include="ui_edit.h" />
+    <ClInclude Include="ui_misc.h" />
+    <ClInclude Include="ui_table.h" />
+    <ClInclude Include="ui_tree.h" />
+    <ClInclude Include="ui_console.h" />
+    <ClInclude Include="ui_inspector.h" />
+    <ClInclude Include="ui_diagnostics.h" />
+    <ClInclude Include="ui_workspace.h" />
+    <ClInclude Include="ui_scaled_draw.h" />
     <ClInclude Include="ui_form.h" />
     <ClInclude Include="ui_tab.h" />
   </ItemGroup>

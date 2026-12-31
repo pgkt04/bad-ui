@@ -1,6 +1,10 @@
 #include "demo.h"
 
 #include <chrono>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
 
 class demo_performance_tab : public ui_tab
 {
@@ -35,6 +39,8 @@ public:
       m_has_previous = false;
     }));
   }
+
+  float fps() const { return m_stats->fps(); }
 
   bool think(std::shared_ptr<ui_style> style) override
   {
@@ -82,7 +88,7 @@ std::shared_ptr<ui_style> demo_create_style()
   return style;
 }
 
-std::shared_ptr<ui_form> demo_create_ui()
+static std::shared_ptr<ui_form> build_form(const std::shared_ptr<demo_performance_tab>& performance)
 {
   static bool notifications = true;
   static bool compact_mode = false;
@@ -112,7 +118,7 @@ std::shared_ptr<ui_form> demo_create_ui()
   const ui_font heading("Georgia", 19, true);
   auto form = std::make_shared<ui_form>(ui_dimension(30, 30, 840, 460), "Bad UI Demo", 0, false);
   {
-    form->push(std::make_shared<demo_performance_tab>());
+    form->push(performance);
     auto controls_tab = std::make_shared<ui_tab>("Controls");
     {
       auto controls_group = std::make_shared<ui_group>(false);
@@ -325,3 +331,262 @@ std::shared_ptr<ui_form> demo_create_ui()
 
   return form;
 }
+
+std::shared_ptr<ui_form> demo_create_ui()
+{
+  return build_form(std::make_shared<demo_performance_tab>());
+}
+
+namespace
+{
+class demo_session
+{
+  using clock = std::chrono::steady_clock;
+  std::shared_ptr<ui_style> style = demo_create_style();
+  std::shared_ptr<demo_performance_tab> performance = std::make_shared<demo_performance_tab>();
+  std::shared_ptr<ui_form> main = build_form(performance);
+  std::shared_ptr<ui_form> tools = std::make_shared<ui_form>(ui_dimension(150, 80, 740, 428), "Developer tools");
+  std::shared_ptr<ui_draw> native;
+  std::shared_ptr<ui_scaled_draw> scaled;
+  ui_tab& settings = main->tab("Tools");
+  ui_console& console = tools->tab("Console").add<ui_console>(304.f);
+  ui_tab& profile = tools->tab("Profile");
+  ui_profiler& timeline = profile.add<ui_profiler>(130.f);
+  ui_histogram& distribution = profile.add<ui_histogram>(240, 20, 40.f, 120.f);
+  ui_tab& scene = tools->tab("Scene");
+  ui_tab& objects = tools->tab("Table");
+  ui_tab& preview = tools->tab("Texture");
+  ui_texture_view& texture = preview.add<ui_texture_view>(260.f);
+  ui_tab& memory = tools->tab("Memory");
+  ui_watch& watch = tools->tab("Watch").add<ui_watch>(295.f);
+  clock::time_point last;
+  float fps = 0.f, frame_ms = 0.f;
+  float speed = 4.f, position[3] = {0.f, 0.f, 1.f};
+  int health = 75, copies = 1, shortcut = ui_key_f1 + 1;
+  bool enabled = true, hud = false, depth_view = false;
+  std::string name = "Player";
+  int scale_index = 1;
+  ui_keybind* binding = nullptr;
+  float mass = 1.f;
+  static const int image_size = 64;
+  std::array<unsigned char, image_size * image_size * 4> pixels;
+  std::array<float, image_size * image_size> depth;
+
+  void toggle_tools()
+  {
+    tools->set_visible(!tools->get_visible());
+    if (tools->get_visible())
+      workspace.raise("tools");
+  }
+
+  void reset_player()
+  {
+    speed = 4.f;
+    position[0] = position[1] = 0.f;
+    position[2] = 1.f;
+    health = 75;
+    workspace.hud.toast("Player reset");
+  }
+
+  void add_settings()
+  {
+    auto& panel = settings.group();
+    auto& player = panel.add<ui_inspector>("Player");
+    player.input_text("Name", &name).on_enter([this] { console.log("Player: " + name); });
+    auto& active = player.add_property("Enabled", &enabled);
+    auto& move = player.add_property("Speed", &speed, -10.f, 10.f);
+    move.set_tooltip("Movement speed. Right-click to reset or pin.");
+    move.context_action("Reset speed", [this] { speed = 4.f; });
+    move.context_action("Pin speed", [this] { watch.pin("Speed", &speed); workspace.hud.toast("Speed pinned"); });
+    player.add_vec3("Position", position);
+    player.add_property("Health", &health, 0, 100);
+    player.drag_int("Copies", &copies);
+    player.drag_float("Mass", &mass, 0.01f);
+    auto& exact = player.input_float("Exact speed", &speed);
+    exact.on_change([this] { speed = std::fmax(-10.f, std::fmin(10.f, speed)); });
+    active.on_change([this, &move, &exact] { move.set_enabled(enabled); exact.set_enabled(enabled); });
+    player.input_int("Exact copies", &copies);
+    player.progress("Speed", &speed, 10.f);
+    panel.button("Reset player", [this] { reset_player(); });
+    panel.split();
+    panel.button("Toggle developer tools", [this] { toggle_tools(); });
+    binding = &panel.keybind("Shortcut", &shortcut);
+    panel.checkbox("Show FPS overlay", &hud);
+    static const char* scales[] = {"80%", "100%", "125%", "150%"};
+    panel.dropdown("UI scale", scales, 4, &scale_index);
+    panel.separator("Workspace");
+    panel.text("Drag a title bar to a screen edge to dock.");
+    auto& save = panel.button("Save layout", [this]
+    {
+      std::ofstream file("bad-ui.layout");
+      bool ok = workspace.save(file) && file.flush();
+      workspace.hud.toast(ok ? "Saved bad-ui.layout" : "Could not save layout");
+    });
+    save.set_width(150.f);
+    auto& load = panel.button("Load layout", [this]
+    {
+      std::ifstream file("bad-ui.layout");
+      workspace.hud.toast(workspace.load(file) ? "Layout restored" : "No valid bad-ui.layout");
+    });
+    load.set_inline();
+    panel.button("Show notification", [this] { workspace.hud.toast("Notifications are on"); });
+    panel.custom(34.f, [this](ui_draw& draw, ui_dimension area, const ui_style& theme)
+    {
+      auto y = area.m_y + area.m_h * 0.5f;
+      draw.draw_line(area.m_x, y, area.m_x + area.m_w, y, theme.m_foreground);
+      draw.draw_circle(area.m_x + (speed + 10.f) * area.m_w / 20.f, y, 5.f, theme.m_accent);
+    });
+  }
+
+  void add_console()
+  {
+    console.log("Commands: help, echo, clear, hud, reset, fps");
+    console.log("Tab completes a command. Up and Down recall previous commands.");
+    console.register_command("help", [this](const std::string&) { console.log("help  echo  clear  hud  reset  fps"); });
+    console.register_command("echo", [this](const std::string& args) { console.log(args); });
+    console.register_command("clear", [this](const std::string&) { console.clear_log(); });
+    console.register_command("hud", [this](const std::string&) { hud = !hud; console.log(hud ? "HUD on" : "HUD off"); });
+    console.register_command("reset", [this](const std::string&) { reset_player(); console.log("Player reset"); });
+    console.register_command("fps", [this](const std::string&) { console.log(std::to_string(fps) + " FPS"); });
+  }
+
+  void add_views()
+  {
+    auto& tree = scene.add<ui_tree>(185.f);
+    auto root = tree.add_node("Scene", -1, true);
+    auto actor = tree.add_node("Player", root, true);
+    tree.add_node("Transform", actor);
+    tree.add_node("Camera", actor);
+    tree.add_node("Environment", root);
+    scene.add<ui_list>(100000, [](int index) { return "Entity " + std::to_string(index); }, 120.f);
+
+    std::vector<ui_table_column> columns = {{"Entity", 220.f}, {"Grid X", 140.f}, {"Grid Y", 140.f}, {"Chunk", 140.f}};
+    auto field = [](int id, int column)
+    {
+      return column == 0 ? id : column == 1 ? id % 500 : column == 2 ? id / 500 : id / 256;
+    };
+    auto& table = objects.add<ui_table>(std::move(columns), 100000, [field](int id, int column)
+    {
+      return (column == 0 ? "Entity " : "") + std::to_string(field(id, column));
+    }, 284.f);
+    table.set_compare([field](int a, int b, int column) { return field(a, column) < field(b, column); });
+    table.on_enter([this, &table] { console.log("Selected entity " + std::to_string(table.selected_row())); });
+    objects.text("100,000 rows. Click a heading to sort or drag its edge to resize.");
+
+    watch.pin("Frame rate", &fps);
+    watch.pin("Frame time (ms)", &frame_ms);
+    watch.pin("Speed", &speed);
+    watch.pin("Mass", &mass);
+    watch.pin("Copies", &copies);
+    watch.pin("Health", &health);
+    watch.pin("Enabled", &enabled);
+    watch.pin("Position X", &position[0]);
+    watch.pin("Position Y", &position[1]);
+    watch.pin("Position Z", &position[2]);
+    profile.text("CPU scopes measure this demo. GPU spans come from the host renderer.");
+    profile.button("Reset zoom", [this] { timeline.reset_view(); });
+    for (int y = 0; y < image_size; ++y)
+      for (int x = 0; x < image_size; ++x)
+      {
+        auto i = y * image_size + x;
+        pixels[i * 4] = static_cast<unsigned char>(x * 4);
+        pixels[i * 4 + 1] = static_cast<unsigned char>(y * 4);
+        pixels[i * 4 + 2] = (x / 8 + y / 8) % 2 ? 215 : 64;
+        pixels[i * 4 + 3] = 255;
+        depth[i] = std::hypot(x - 32.f, y - 32.f) / 46.f;
+      }
+    texture.set_rgba8(pixels.data(), image_size, image_size);
+    preview.checkbox("View depth", &depth_view).on_change([this]
+    {
+      if (depth_view)
+        texture.set_depth(depth.data(), image_size, image_size);
+      else
+        texture.set_rgba8(pixels.data(), image_size, image_size);
+    });
+    preview.button("Reset zoom", [this] { texture.reset_view(); });
+    memory.text("RGBA8 pixel buffer from the Texture tab");
+    memory.add<ui_memory_view>(pixels.data(), pixels.size(), 9);
+  }
+
+public:
+  ui_workspace workspace;
+  bool hide_cursor() const { return style->m_hide_os_cursor; }
+
+  demo_session()
+  {
+    style->m_hide_os_cursor = false;
+    main->set_dimensions({24, 24, 844, 510});
+    performance->button("Toggle developer tools", [this] { toggle_tools(); }).set_tooltip("Change the shortcut in Tools. Default: F2");
+    workspace.add("main", main);
+    workspace.add("tools", tools);
+    tools->set_visible(false);
+    tools->set_closable(true);
+    add_console();
+    add_settings();
+    add_views();
+  }
+
+  void input(ui_input& event)
+  {
+    bool function_key = event.key >= ui_key_f1 && event.key <= ui_key_f12;
+    if (shortcut && event.key == shortcut && !binding->capturing() && (function_key || !workspace.wants_keyboard()))
+    {
+      toggle_tools();
+      event.handled = true;
+      return;
+    }
+    auto mouse = event.mouse;
+    if (scaled)
+      event.mouse = scaled->to_logical(mouse);
+    workspace.input(event);
+    event.mouse = mouse;
+  }
+
+  void frame(const std::shared_ptr<ui_draw>& draw, ui_dimension bounds, float scale)
+  {
+    auto now = clock::now();
+    float dt = last == clock::time_point() ? 0.f : std::chrono::duration<float>(now - last).count();
+    last = now;
+    frame_ms = dt * 1000.f;
+    static const float factors[] = {0.8f, 1.f, 1.25f, 1.5f};
+    scale *= factors[scale_index];
+    if (draw != native || (scaled ? scaled->scale() : 1.f) != scale)
+    {
+      native = draw;
+      scaled = scale == 1.f ? nullptr : std::make_shared<ui_scaled_draw>(draw, scale);
+      style->m_metrics = scaled ? scaled : native;
+    }
+    timeline.begin_frame();
+    {
+      ui_cpu_scope scope(timeline, "Metrics");
+      if (frame_ms > 0.f)
+        distribution.add_frame(frame_ms);
+      workspace.hud.tick(dt);
+      if (hud)
+      {
+        char value[32];
+        std::snprintf(value, sizeof(value), "%.1f", fps);
+        workspace.hud.metric("FPS", value);
+      }
+      else
+        workspace.hud.clear_metrics();
+    }
+    {
+      ui_cpu_scope scope(timeline, "UI layout");
+      workspace.think(style, scaled ? scaled->to_logical(bounds) : bounds);
+    }
+    fps = performance->fps();
+    workspace.render(style->m_metrics);
+  }
+};
+
+std::unique_ptr<demo_session> session;
+}
+
+void demo_init() { session.reset(new demo_session()); }
+void demo_shutdown() { session.reset(); }
+void demo_input(ui_input& input) { if (session) session->input(input); }
+void demo_frame(std::shared_ptr<ui_draw> draw, ui_dimension bounds, float scale) { session->frame(draw, bounds, scale); }
+bool demo_hide_cursor() { return session && session->hide_cursor(); }
+bool demo_wants_mouse() { return session && session->workspace.wants_mouse(); }
+bool demo_wants_keyboard() { return session && session->workspace.wants_keyboard(); }

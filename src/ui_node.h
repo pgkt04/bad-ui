@@ -32,7 +32,9 @@ class ui_node : public ui_parent
 public:
   ui_node(const char* title, float local_x, float local_y, float width = 180.f);
 
-  void push(std::shared_ptr<ui_object> object);
+  void push(std::shared_ptr<ui_object> object) override;
+  void cancel_input() override;
+  bool port_visible(int index) const;
 
   int add_input(int row);
   int add_output(int row);

@@ -40,8 +40,7 @@ class ui_canvas : public ui_control
 
   // Node that accepted the current press; it alone receives input until
   // release, so a held press cannot leak fresh interactions into overlapping
-  // nodes. Raw pointer is safe: nodes are owned by m_nodes and there is no
-  // removal API (a future remove must sweep this, m_drag_from and m_wires).
+  // nodes. Removal clears capture and any wires referencing the node.
   ui_node* m_press_node;
 
   bool find_port_at(float x, float y, ui_node** out_node, int* out_port);
@@ -50,6 +49,10 @@ class ui_canvas : public ui_control
 
 public:
   ui_canvas();
+  ~ui_canvas() override;
+  void cancel_input() override;
+  bool remove(ui_node& node);
+  const std::vector<std::shared_ptr<ui_node>>& get_nodes() const { return m_nodes; }
 
   void push(std::shared_ptr<ui_node> node);
   bool connect(ui_node* from, int out_port, ui_node* to, int in_port);

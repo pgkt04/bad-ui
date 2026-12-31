@@ -11,9 +11,14 @@ enum color_picker_drag_mode
   drag_alpha
 };
 
+static bool same_color(const ui_color& a, const ui_color& b)
+{
+  return a.m_r == b.m_r && a.m_g == b.m_g && a.m_b == b.m_b && a.m_a == b.m_a;
+}
+
 static float clamp_channel(float value)
 {
-  if (value < 0.f)
+  if (!(value > 0.f))
     return 0.f;
 
   if (value > 255.f)
@@ -150,7 +155,7 @@ static void rgb_to_hsv(ui_color color, float fallback_hue, float& hue, float& sa
     hue += 1.f;
 }
 
-static ui_dimension get_square_area(ui_dimension button_area, std::shared_ptr<ui_style> style)
+static ui_dimension get_square_area(ui_dimension button_area, const ui_style& style)
 {
   auto size = button_area.m_w;
 
@@ -162,30 +167,15 @@ static ui_dimension get_square_area(ui_dimension button_area, std::shared_ptr<ui
 
   return ui_dimension(
     button_area.m_x,
-    button_area.m_y + button_area.m_h + style->m_padding,
+    button_area.m_y + button_area.m_h + style.m_padding,
     size,
     size
   );
 }
 
-static ui_dimension get_hue_area(ui_dimension square_area, std::shared_ptr<ui_style> style)
+static ui_dimension get_bar_area(ui_dimension above, const ui_style& style)
 {
-  return ui_dimension(
-    square_area.m_x,
-    square_area.m_y + square_area.m_h + style->m_padding,
-    square_area.m_w,
-    style->m_control_height
-  );
-}
-
-static ui_dimension get_alpha_area(ui_dimension hue_area, std::shared_ptr<ui_style> style)
-{
-  return ui_dimension(
-    hue_area.m_x,
-    hue_area.m_y + hue_area.m_h + style->m_padding,
-    hue_area.m_w,
-    style->m_control_height
-  );
+  return ui_dimension(above.m_x, above.m_y + above.m_h + style.m_padding, above.m_w, style.m_control_height);
 }
 
 static void update_color(ui_color* color, float hue, float saturation, float value)
@@ -313,7 +303,56 @@ ui_color_picker::ui_color_picker(const char* name, ui_color* color) : ui_field(n
   m_hue = 0.f;
   m_saturation = 0.f;
   m_value = 0.f;
-  set_render_last(true);
+  m_channel = drag_square;
+  set_focusable(m_color != nullptr);
+}
+
+void ui_color_picker::focus_changed(bool focused)
+{
+  if (!focused)
+  {
+    m_pressed = false;
+    set_open(false);
+  }
+}
+
+void ui_color_picker::cancel_input()
+{
+  ui_object::cancel_input();
+  m_pressed = false;
+  set_open(false);
+}
+
+void ui_color_picker::set_open(bool open)
+{
+  m_open = open;
+  set_render_last(open);
+  m_drag_mode = drag_none;
+  if (open)
+  {
+    m_channel = drag_square;
+    m_original = *m_color;
+  }
+}
+
+bool ui_color_picker::popup_hit(const ui_mouse& mouse) const
+{
+  if (!m_open)
+    return false;
+  auto style = get_style();
+  auto square = get_square_area(field_area(*style), *style);
+  auto alpha = get_bar_area(get_bar_area(square, *style), *style);
+  square.m_h = alpha.m_y + alpha.m_h - square.m_y;
+  return UI_IN_AREA(mouse, square);
+}
+
+void ui_color_picker::color_changed()
+{
+  if (!same_color(*m_color, m_last_color))
+  {
+    m_last_color = *m_color;
+    notify_change();
+  }
 }
 
 bool ui_color_picker::think(std::shared_ptr<ui_style> style_ptr)
@@ -327,107 +366,136 @@ bool ui_color_picker::think(std::shared_ptr<ui_style> style_ptr)
     m_color->m_b = clamp_channel(m_color->m_b);
     m_color->m_a = clamp_channel(m_color->m_a);
 
-    if (m_drag_mode == drag_none)
+    if (!same_color(*m_color, m_last_color))
+    {
+      m_last_color = *m_color;
       rgb_to_hsv(*m_color, m_hue, m_hue, m_saturation, m_value);
+      if (m_open)
+        m_original = *m_color;
+    }
   }
 
   return true;
 }
 
+void ui_color_picker::key_input(ui_input& input)
+{
+  if (input.key == ui_key_escape && m_open)
+  {
+    input.handled = true;
+    set_open(false);
+    *m_color = m_original;
+    rgb_to_hsv(*m_color, m_hue, m_hue, m_saturation, m_value);
+    color_changed();
+    return;
+  }
+  if (m_drag_mode != drag_none)
+    return;
+
+  if (input.key == ui_key_enter || input.key == ui_key_space)
+  {
+    input.handled = true;
+    if (!m_open)
+      set_open(true);
+    else if (input.key == ui_key_space)
+      m_channel = m_channel == drag_alpha ? drag_square : m_channel + 1;
+    else
+    {
+      set_open(false);
+      notify_enter();
+    }
+    return;
+  }
+
+  auto horizontal = input.key == ui_key_left || input.key == ui_key_right;
+  if (!horizontal && input.key != ui_key_up && input.key != ui_key_down)
+    return;
+  input.handled = true;
+  if (!m_open)
+    set_open(true);
+
+  auto step = input.shift ? 10.f : 1.f;
+  if (input.key == ui_key_left || input.key == ui_key_down)
+    step = -step;
+  if (m_channel == drag_alpha)
+    m_color->m_a = clamp_channel(m_color->m_a + step);
+  else
+  {
+    auto& channel = m_channel == drag_hue ? m_hue : horizontal ? m_saturation : m_value;
+    auto next = clamp_normalized(channel + step / (m_channel == drag_hue ? 360.f : 100.f));
+    if (channel == next)
+      return;
+    channel = next;
+    update_color(m_color, m_hue, m_saturation, m_value);
+  }
+  color_changed();
+}
+
 void ui_color_picker::input(ui_input& input)
 {
   auto style = get_style();
-
-  if (!style || !m_color)
+  if (!style || !m_color || !get_enabled() || !get_visible())
     return;
+  if (input.keyboard())
+  {
+    key_input(input);
+    return;
+  }
 
-  auto button_area = field_area(*style);
-  auto square_area = get_square_area(button_area, style);
-  auto hue_area = get_hue_area(square_area, style);
-  auto alpha_area = get_alpha_area(hue_area, style);
   auto fresh_press = take_fresh_press(input);
-
   if (!input.mouse.buttons[ui_button_left])
   {
     m_pressed = false;
     m_drag_mode = drag_none;
     return;
   }
+  if (!fresh_press && !m_pressed)
+    return;
+
+  auto button = field_area(*style);
+  if (fresh_press && UI_IN_AREA(input.mouse, button))
+  {
+    set_open(!m_open);
+    m_pressed = input.handled = true;
+    return;
+  }
+  if (!m_open)
+  {
+    if (m_pressed)
+      input.handled = true;
+    return;
+  }
+
+  auto square = get_square_area(button, *style);
+  auto hue = get_bar_area(square, *style);
+  auto alpha = get_bar_area(hue, *style);
+  m_pressed = input.handled = true;
+  if (fresh_press)
+  {
+    if (UI_IN_AREA(input.mouse, square))
+      m_drag_mode = drag_square;
+    else if (UI_IN_AREA(input.mouse, hue))
+      m_drag_mode = drag_hue;
+    else if (UI_IN_AREA(input.mouse, alpha))
+      m_drag_mode = drag_alpha;
+    else
+    {
+      if (!popup_hit(input.mouse))
+        set_open(false);
+      return;
+    }
+    m_channel = m_drag_mode;
+  }
 
   if (m_drag_mode == drag_square)
-  {
-    update_square_from_mouse(m_color, m_saturation, m_value, m_hue, input, square_area);
-    input.handled = true;
+    update_square_from_mouse(m_color, m_saturation, m_value, m_hue, input, square);
+  else if (m_drag_mode == drag_hue)
+    update_hue_from_mouse(m_color, m_hue, m_saturation, m_value, input, hue);
+  else if (m_drag_mode == drag_alpha)
+    update_alpha_from_mouse(m_color, input, alpha);
+  else
     return;
-  }
-
-  if (m_drag_mode == drag_hue)
-  {
-    update_hue_from_mouse(m_color, m_hue, m_saturation, m_value, input, hue_area);
-    input.handled = true;
-    return;
-  }
-
-  if (m_drag_mode == drag_alpha)
-  {
-    update_alpha_from_mouse(m_color, input, alpha_area);
-    input.handled = true;
-    return;
-  }
-
-  if (m_pressed)
-  {
-    input.handled = true;
-    return;
-  }
-
-  // Only react to presses that started on this event; a button held down
-  // since a previous event belongs to another control's interaction.
-  //
-  if (!fresh_press)
-    return;
-
-  if (UI_IN_AREA(input.mouse, button_area))
-  {
-    m_open = !m_open;
-    m_pressed = true;
-    input.handled = true;
-    return;
-  }
-
-  if (!m_open)
-    return;
-
-  if (UI_IN_AREA(input.mouse, square_area))
-  {
-    m_drag_mode = drag_square;
-    m_pressed = true;
-    update_square_from_mouse(m_color, m_saturation, m_value, m_hue, input, square_area);
-    input.handled = true;
-    return;
-  }
-
-  if (UI_IN_AREA(input.mouse, hue_area))
-  {
-    m_drag_mode = drag_hue;
-    m_pressed = true;
-    update_hue_from_mouse(m_color, m_hue, m_saturation, m_value, input, hue_area);
-    input.handled = true;
-    return;
-  }
-
-  if (UI_IN_AREA(input.mouse, alpha_area))
-  {
-    m_drag_mode = drag_alpha;
-    m_pressed = true;
-    update_alpha_from_mouse(m_color, input, alpha_area);
-    input.handled = true;
-    return;
-  }
-
-  m_open = false;
-  m_pressed = true;
-  input.handled = true;
+  color_changed();
 }
 
 void ui_color_picker::render(std::shared_ptr<ui_draw> draw_ptr)
@@ -445,18 +513,24 @@ void ui_color_picker::render(std::shared_ptr<ui_draw> draw_ptr)
 
   if (button_area.m_x > dim.m_x)
     draw_ptr->draw_text(m_name, dim.m_x, dim.m_y, style->m_text, get_font(*style), dim.m_h);
+  draw_ptr->push_clip(button_area);
   draw_ptr->draw_rectangle(button_area, style->m_foreground);
+  auto content = button_area;
+  content.m_w -= dim.m_h;
+  draw_ptr->push_clip(content);
   draw_color_swatch(draw_ptr, swatch, *m_color);
   draw_ptr->draw_text(hex, swatch.m_x + swatch.m_w + style->m_padding, button_area.m_y,
     style->m_text, get_value_font(*style), dim.m_h);
+  draw_ptr->pop_clip();
   draw_ptr->draw_chevron(ui_dimension(button_area.m_x + button_area.m_w - dim.m_h, dim.m_y, dim.m_h, dim.m_h), m_open, style->m_text);
+  draw_ptr->pop_clip();
 
   if (!m_open)
     return;
 
-  auto square_area = get_square_area(button_area, style);
-  auto hue_area = get_hue_area(square_area, style);
-  auto alpha_area = get_alpha_area(hue_area, style);
+  auto square_area = get_square_area(button_area, *style);
+  auto hue_area = get_bar_area(square_area, *style);
+  auto alpha_area = get_bar_area(hue_area, *style);
   auto step = 1.f;
   square_area = pixel_snap(square_area);
   hue_area = pixel_snap(hue_area);
@@ -484,7 +558,8 @@ void ui_color_picker::render(std::shared_ptr<ui_draw> draw_ptr)
     }
   }
 
-  draw_rect_border(draw_ptr, square_area, style->m_text);
+  auto active_area = m_channel == drag_square ? square_area : m_channel == drag_hue ? hue_area : alpha_area;
+  draw_rect_border(draw_ptr, active_area, style->m_text);
 
   auto marker_x = square_area.m_x + m_saturation * square_area.m_w;
   auto marker_y = square_area.m_y + (1.f - m_value) * square_area.m_h;

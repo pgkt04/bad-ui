@@ -69,6 +69,36 @@
     <ClCompile Include="demo.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="ui_builder.cpp">
+      <Filter>Resource Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="ui_section.cpp">
+      <Filter>Resource Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="ui_edit.cpp">
+      <Filter>Resource Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="ui_misc.cpp">
+      <Filter>Resource Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="ui_table.cpp">
+      <Filter>Resource Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="ui_tree.cpp">
+      <Filter>Resource Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="ui_console.cpp">
+      <Filter>Resource Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="ui_inspector.cpp">
+      <Filter>Resource Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="ui_diagnostics.cpp">
+      <Filter>Resource Files\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="ui_workspace.cpp">
+      <Filter>Resource Files\ui</Filter>
+    </ClCompile>
     <ClCompile Include="ui_form.cpp">
       <Filter>Resource Files\ui\objects\parent\form</Filter>
     </ClCompile>
@@ -139,6 +169,39 @@
     </ClInclude>
     <ClInclude Include="demo_fonts.h">
       <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ui_builder.h">
+      <Filter>Resource Files\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui_section.h">
+      <Filter>Resource Files\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui_edit.h">
+      <Filter>Resource Files\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui_misc.h">
+      <Filter>Resource Files\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui_table.h">
+      <Filter>Resource Files\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui_tree.h">
+      <Filter>Resource Files\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui_console.h">
+      <Filter>Resource Files\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui_inspector.h">
+      <Filter>Resource Files\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui_diagnostics.h">
+      <Filter>Resource Files\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui_workspace.h">
+      <Filter>Resource Files\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui_scaled_draw.h">
+      <Filter>Resource Files\ui</Filter>
     </ClInclude>
     <ClInclude Include="ui_form.h">
       <Filter>Resource Files\ui\objects\parent\form</Filter>

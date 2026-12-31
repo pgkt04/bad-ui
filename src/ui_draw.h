@@ -11,6 +11,16 @@ class ui_draw
 public:
   virtual ~ui_draw() = default;
 
+  void begin_disabled(ui_color background)
+  {
+    if (!m_disabled_depth++)
+      m_disabled_background = background;
+  }
+  void end_disabled() { --m_disabled_depth; }
+
+  // Native textures are borrowed for the draw. UV coordinates are normalized.
+  virtual bool draw_texture(const void*, ui_dimension, ui_dimension) { return false; }
+
   // Draw calls used by all controls. These run against the active clip rect
   // (if any) before reaching the render backend, so partially visible
   // controls get cut off correctly on any backend that can draw a line,
@@ -23,7 +33,7 @@ public:
     if (get_clip(clip) && !clip_line(clip, x0, y0, x1, y1))
       return;
 
-    impl_draw_line(x0, y0, x1, y1, color);
+    impl_draw_line(x0, y0, x1, y1, tint(color));
   }
 
   void draw_rectangle(ui_dimension dimension, ui_color color)
@@ -45,7 +55,7 @@ public:
       dimension = ui_dimension(x0, y0, x1 - x0, y1 - y0);
     }
 
-    impl_draw_rectangle(dimension, color);
+    impl_draw_rectangle(dimension, tint(color));
   }
 
   void draw_text(const char* text, float x, float y, ui_color color, ui_font font = {}, float row_height = 0.f)
@@ -70,7 +80,7 @@ public:
     auto height = line_height(font);
     if (row_height > height)
       y += std::floor((row_height - height) * 0.5f);
-    impl_draw_text(text, x, y, color);
+    impl_draw_text(text, x, y, tint(color));
   }
 
   // Composite helper: chevron pointing up or down, centered inside the given
@@ -224,8 +234,8 @@ protected:
     (void)clip;
   }
 
-private:
-  bool get_clip(ui_dimension& out)
+public:
+  bool get_clip(ui_dimension& out) const
   {
     if (m_clip_stack.empty())
       return false;
@@ -234,6 +244,7 @@ private:
     return true;
   }
 
+private:
   // Liang-Barsky helper for line clipping
   //
   static bool clip_line_axis(float p, float q, float& t0, float& t1)
@@ -295,6 +306,18 @@ private:
     }
 
     return true;
+  }
+
+  int m_disabled_depth = 0;
+  ui_color m_disabled_background;
+
+  ui_color tint(ui_color color) const
+  {
+    if (!m_disabled_depth)
+      return color;
+    auto& bg = m_disabled_background;
+    return {(color.m_r + bg.m_r) * 0.5f, (color.m_g + bg.m_g) * 0.5f,
+      (color.m_b + bg.m_b) * 0.5f, color.m_a};
   }
 
   std::vector<ui_dimension> m_clip_stack;

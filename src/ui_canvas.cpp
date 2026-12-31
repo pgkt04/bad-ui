@@ -1,6 +1,7 @@
 #include "ui_canvas.h"
 
 #include <cmath>
+#include <algorithm>
 
 ui_canvas::ui_canvas()
 {
@@ -17,9 +18,52 @@ ui_canvas::ui_canvas()
   m_press_node = nullptr;
 }
 
+ui_canvas::~ui_canvas()
+{
+  for (auto& node : m_nodes)
+    node->set_parent(nullptr);
+}
+
 void ui_canvas::push(std::shared_ptr<ui_node> node)
 {
-  m_nodes.push_back(node);
+  if (!node || node->get_parent())
+    return;
+  for (ui_object* ancestor = this; ancestor; ancestor = ancestor->get_parent())
+    if (ancestor == node.get())
+      return;
+  node->set_parent(this);
+  m_nodes.push_back(std::move(node));
+}
+
+bool ui_canvas::remove(ui_node& node)
+{
+  auto it = std::find_if(m_nodes.begin(), m_nodes.end(), [&](const std::shared_ptr<ui_node>& n) { return n.get() == &node; });
+  if (it == m_nodes.end())
+    return false;
+  auto removed = *it;
+  m_nodes.erase(it);
+  if (m_press_node == &node)
+    m_press_node = nullptr;
+  if (m_drag_from == &node)
+  {
+    m_drag_from = nullptr;
+    m_drag_active = false;
+  }
+  m_wires.erase(std::remove_if(m_wires.begin(), m_wires.end(), [&](const ui_wire& wire)
+  {
+    return wire.m_from == &node || wire.m_to == &node;
+  }), m_wires.end());
+  removed->set_parent(nullptr);
+  return true;
+}
+
+void ui_canvas::cancel_input()
+{
+  ui_object::cancel_input();
+  m_panning = m_drag_active = false;
+  m_press_node = m_drag_from = nullptr;
+  for (auto& node : m_nodes)
+    node->cancel_input();
 }
 
 void ui_canvas::disconnect_input(ui_node* node, int in_port)
@@ -36,7 +80,7 @@ void ui_canvas::disconnect_input(ui_node* node, int in_port)
 
 bool ui_canvas::connect(ui_node* from, int out_port, ui_node* to, int in_port)
 {
-  if (!from || !to)
+  if (!from || !to || from->get_parent() != this || to->get_parent() != this)
     return false;
 
   if (out_port < 0 || out_port >= from->get_port_count())
@@ -73,9 +117,13 @@ bool ui_canvas::find_port_at(float x, float y, ui_node** out_node, int* out_port
   for (size_t i = m_nodes.size(); i > 0; i--)
   {
     auto node = m_nodes[i - 1].get();
+    if (!node->get_visible() || !node->get_enabled())
+      continue;
 
     for (auto p = 0; p < node->get_port_count(); p++)
     {
+      if (!node->port_visible(p))
+        continue;
       float px = 0.f;
       float py = 0.f;
       node->get_port_pos(p, px, py);
@@ -96,6 +144,8 @@ void ui_canvas::raise_node_at(float x, float y)
 {
   for (size_t i = m_nodes.size(); i > 0; i--)
   {
+    if (!m_nodes[i - 1]->get_visible() || !m_nodes[i - 1]->get_enabled())
+      continue;
     auto dim = m_nodes[i - 1]->get_dimensions();
 
     if (x > dim.m_x && x < dim.m_x + dim.m_w && y > dim.m_y && y < dim.m_y + dim.m_h)
@@ -121,6 +171,11 @@ void ui_canvas::input(ui_input& input)
   auto fresh_press = take_fresh_press(input);
   auto inside = UI_IN_AREA(input.mouse, dim);
   auto down = input.mouse.buttons[ui_button_left];
+  if (m_drag_from && (!m_drag_from->get_enabled() || !m_drag_from->port_visible(m_drag_port)))
+  {
+    m_drag_from = nullptr;
+    m_drag_active = false;
+  }
 
   // Active wire drag: captured until release; dropping on an input port
   // connects, anywhere else discards.
@@ -208,12 +263,13 @@ void ui_canvas::input(ui_input& input)
   // there. Fresh presses only count inside the canvas rect, since nodes
   // panned under other UI are clipped invisible.
   //
-  if (!down)
-    m_press_node = nullptr;
-
   if (m_press_node)
   {
-    m_press_node->input(input);
+    auto node = m_press_node;
+    if (!down || !node->get_visible() || !node->get_enabled())
+      m_press_node = nullptr;
+    if (node->get_visible() && node->get_enabled())
+      node->input(input);
     input.handled = true;
     return;
   }
@@ -224,10 +280,12 @@ void ui_canvas::input(ui_input& input)
 
     for (size_t i = m_nodes.size(); i > 0 && !input.handled; i--)
     {
-      m_nodes[i - 1]->input(input);
-
-      if (input.handled)
-        m_press_node = m_nodes[i - 1].get();
+      auto node = m_nodes[i - 1];
+      if (!node->get_visible() || !node->get_enabled())
+        continue;
+      node->input(input);
+      if (input.handled && node->get_parent() == this)
+        m_press_node = node.get();
     }
   }
   else if (!down)
@@ -238,7 +296,8 @@ void ui_canvas::input(ui_input& input)
     // start a drag from a press it never legitimately received.
     //
     for (size_t i = m_nodes.size(); i > 0 && !input.handled; i--)
-      m_nodes[i - 1]->input(input);
+      if (m_nodes[i - 1]->get_visible() && m_nodes[i - 1]->get_enabled())
+        m_nodes[i - 1]->input(input);
   }
 
   // Pan: fresh press on empty canvas background; captured above on the
@@ -265,6 +324,8 @@ bool ui_canvas::think(std::shared_ptr<ui_style> style_ptr)
 
   for (auto& node : m_nodes)
   {
+    if (!node->get_visible())
+      continue;
     node->set_parent_dimensions(origin);
     node->think(style_ptr);
   }
@@ -318,6 +379,8 @@ void ui_canvas::render(std::shared_ptr<ui_draw> draw_ptr)
 
   for (auto& wire : m_wires)
   {
+    if (!wire.m_from->port_visible(wire.m_out_port) || !wire.m_to->port_visible(wire.m_in_port))
+      continue;
     float x0 = 0.f, y0 = 0.f, x1 = 0.f, y1 = 0.f;
     wire.m_from->get_port_pos(wire.m_out_port, x0, y0);
     wire.m_to->get_port_pos(wire.m_in_port, x1, y1);
@@ -340,7 +403,15 @@ void ui_canvas::render(std::shared_ptr<ui_draw> draw_ptr)
   }
 
   for (auto& node : m_nodes)
+  {
+    if (!node->get_visible())
+      continue;
+    if (!node->get_enabled())
+      draw_ptr->begin_disabled(style->m_background);
     node->render(draw_ptr);
+    if (!node->get_enabled())
+      draw_ptr->end_disabled();
+  }
 
   draw_ptr->pop_clip();
 }

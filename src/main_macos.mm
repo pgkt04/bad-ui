@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import <Carbon/Carbon.h>
 
 #include "demo.h"
 #include "demo_fonts.h"
@@ -7,8 +8,6 @@
 #include <cassert>
 #include <memory>
 
-static std::shared_ptr<ui_form> g_form = nullptr;
-static std::shared_ptr<ui_style> g_style = nullptr;
 static ui_input g_input = {};
 
 static CGFloat color_channel(float value)
@@ -84,6 +83,31 @@ public:
     m_context = context;
   }
 
+  bool draw_texture(const void* native, ui_dimension dest, ui_dimension uv) override
+  {
+    if (!native || dest.m_w <= 0.f || dest.m_h <= 0.f || uv.m_w <= 0.f || uv.m_h <= 0.f)
+      return false;
+
+    NSImage* image = (NSImage*)native;
+    NSSize size = image.size;
+    if (size.width <= 0 || size.height <= 0)
+      return false;
+
+    // NSImage source rectangles have a bottom-left origin even in a flipped view.
+    NSRect source = NSMakeRect(uv.m_x * size.width, (1.0 - uv.m_y - uv.m_h) * size.height,
+      uv.m_w * size.width, uv.m_h * size.height);
+    [NSGraphicsContext saveGraphicsState];
+    [[NSGraphicsContext currentContext] setImageInterpolation:NSImageInterpolationNone];
+    [image drawInRect:NSMakeRect(dest.m_x, dest.m_y, dest.m_w, dest.m_h)
+             fromRect:source
+            operation:NSCompositingOperationSourceOver
+             fraction:1.0
+       respectFlipped:YES
+                hints:nil];
+    [NSGraphicsContext restoreGraphicsState];
+    return true;
+  }
+
 protected:
   float apply_font(ui_font font) override
   {
@@ -151,15 +175,82 @@ static std::shared_ptr<ui_macos_wrapper> g_draw;
 
 static void send_input()
 {
-  if (g_form)
+  g_input.handled = false;
+  demo_input(g_input);
+  g_input.key = ui_key_none;
+  g_input.text.clear();
+  g_input.mouse.wheel_delta = 0.f;
+  g_input.focus_lost = false;
+}
+
+static void modifiers(NSEvent* event)
+{
+  const auto flags = event.modifierFlags;
+  g_input.shift = (flags & NSEventModifierFlagShift) != 0;
+  g_input.ctrl = (flags & (NSEventModifierFlagControl | NSEventModifierFlagCommand)) != 0;
+  g_input.alt = (flags & NSEventModifierFlagOption) != 0;
+  g_input.keymap.keys[ui_key_shift].down = g_input.shift;
+  g_input.keymap.keys[ui_key_ctrl].down = g_input.ctrl;
+  g_input.keymap.keys[ui_key_alt].down = g_input.alt;
+}
+
+static int logical_key(NSEvent* event)
+{
+  NSString* chars = event.charactersIgnoringModifiers;
+  if (chars.length == 1)
   {
-    g_input.handled = false;
-    g_form->input(g_input);
-    g_input.mouse.wheel_delta = 0.f;
+    unichar c = [chars characterAtIndex:0];
+    if (c >= 'a' && c <= 'z')
+      return c - 'a' + 'A';
+    if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+      return c;
+  }
+
+  // Physical fallback for shifted digits, non-Latin layouts and VK_OEM keys.
+  static const unsigned char ansi[] = {
+    'A', 'S', 'D', 'F', 'H', 'G', 'Z', 'X', 'C', 'V', 0, 'B', 'Q', 'W', 'E', 'R',
+    'Y', 'T', '1', '2', '3', '4', '6', '5', 0xbb, '9', '7', 0xbd, '8', '0', 0xdd, 'O',
+    'U', 0xdb, 'I', 'P', ui_key_enter, 'L', 'J', 0xde, 'K', 0xba, 0xdc, 0xbc, 0xbf, 'N', 'M', 0xbe,
+    ui_key_tab, ui_key_space, 0xc0, ui_key_backspace, 0, ui_key_escape
+  };
+  if (event.keyCode < sizeof(ansi))
+    return ansi[event.keyCode];
+
+  switch (event.keyCode)
+  {
+  case kVK_ANSI_KeypadEnter: return ui_key_enter;
+  case kVK_Help: return ui_key_insert;
+  case kVK_ForwardDelete: return ui_key_delete;
+  case kVK_Home: return ui_key_home;
+  case kVK_End: return ui_key_end;
+  case kVK_PageUp: return ui_key_page_up;
+  case kVK_PageDown: return ui_key_page_down;
+  case kVK_LeftArrow: return ui_key_left;
+  case kVK_RightArrow: return ui_key_right;
+  case kVK_UpArrow: return ui_key_up;
+  case kVK_DownArrow: return ui_key_down;
+  case kVK_F1: return ui_key_f1;
+  case kVK_F2: return ui_key_f1 + 1;
+  case kVK_F3: return ui_key_f1 + 2;
+  case kVK_F4: return ui_key_f1 + 3;
+  case kVK_F5: return ui_key_f1 + 4;
+  case kVK_F6: return ui_key_f1 + 5;
+  case kVK_F7: return ui_key_f1 + 6;
+  case kVK_F8: return ui_key_f1 + 7;
+  case kVK_F9: return ui_key_f1 + 8;
+  case kVK_F10: return ui_key_f1 + 9;
+  case kVK_F11: return ui_key_f1 + 10;
+  case kVK_F12: return ui_key_f12;
+  default: return ui_key_none;
   }
 }
 
-@interface BadUIView : NSView
+@interface BadUIView : NSView <NSWindowDelegate, NSTextInputClient>
+{
+  NSAttributedString* marked;
+  NSRange selection;
+  BOOL cursorHidden;
+}
 @end
 
 @implementation BadUIView
@@ -176,18 +267,32 @@ static void send_input()
 
 - (void)viewDidMoveToWindow
 {
+  [super viewDidMoveToWindow];
+  [self.window setDelegate:self];
   [self.window makeFirstResponder:self];
   [self.window setAcceptsMouseMovedEvents:YES];
 }
 
+- (void)windowDidResignKey:(NSNotification*)notification
+{
+  [self unmarkText];
+  [[self inputContext] discardMarkedText];
+  g_input = ui_input{};
+  g_input.focus_lost = true;
+  send_input();
+}
+
 - (void)resetCursorRects
 {
-  if (g_style && g_style->m_hide_os_cursor)
+  cursorHidden = demo_hide_cursor();
+  if (cursorHidden)
     [self addCursorRect:self.bounds cursor:hidden_cursor()];
 }
 
-- (void)redraw
+- (void)redraw:(NSTimer*)timer
 {
+  if (cursorHidden != demo_hide_cursor())
+    [self.window invalidateCursorRectsForView:self];
   [self setNeedsDisplay:YES];
 }
 
@@ -198,13 +303,14 @@ static void send_input()
   CGContextFillRect(context, NSRectToCGRect(self.bounds));
 
   g_draw->set_context(context);
-  if (g_form->think(g_style))
-    g_form->render(g_draw);
+  NSRect bounds = self.bounds;
+  demo_frame(g_draw, ui_dimension(bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height), 1.f);
   g_draw->set_context(nullptr);
 }
 
 - (void)updateMouse:(NSEvent*)event
 {
+  modifiers(event);
   NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
   g_input.mouse.pos_x = point.x;
   g_input.mouse.pos_y = point.y;
@@ -228,11 +334,17 @@ static void send_input()
 
 - (void)otherMouseDragged:(NSEvent*)event
 {
-  [self updateMouse:event];
+  if (event.buttonNumber == 2)
+    [self updateMouse:event];
 }
 
 - (void)mouseDown:(NSEvent*)event
 {
+  if ([self hasMarkedText])
+  {
+    [self unmarkText];
+    [[self inputContext] discardMarkedText];
+  }
   g_input.mouse.buttons[ui_button_left] = true;
   [self updateMouse:event];
 }
@@ -257,37 +369,137 @@ static void send_input()
 
 - (void)otherMouseDown:(NSEvent*)event
 {
+  if (event.buttonNumber != 2)
+    return;
   g_input.mouse.buttons[ui_button_middle] = true;
   [self updateMouse:event];
 }
 
 - (void)otherMouseUp:(NSEvent*)event
 {
+  if (event.buttonNumber != 2)
+    return;
   g_input.mouse.buttons[ui_button_middle] = false;
   [self updateMouse:event];
 }
 
 - (void)scrollWheel:(NSEvent*)event
 {
-  NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-  g_input.mouse.pos_x = point.x;
-  g_input.mouse.pos_y = point.y;
-  g_input.mouse.wheel_delta = static_cast<float>(event.scrollingDeltaY);
-  send_input();
+  g_input.mouse.wheel_delta = static_cast<float>(event.scrollingDeltaY) * (event.hasPreciseScrollingDeltas ? 1.f : 40.f);
+  [self updateMouse:event];
+}
+
+- (void)flagsChanged:(NSEvent*)event
+{
+  const bool shift = g_input.shift, ctrl = g_input.ctrl, alt = g_input.alt;
+  modifiers(event);
+  if (g_input.shift && !shift)
+    g_input.key = ui_key_shift;
+  else if (g_input.ctrl && !ctrl)
+    g_input.key = ui_key_ctrl;
+  else if (g_input.alt && !alt)
+    g_input.key = ui_key_alt;
+  if (g_input.key)
+    send_input();
 }
 
 - (void)keyDown:(NSEvent*)event
 {
-  if (event.keyCode < 256)
-    g_input.keymap.keys[event.keyCode].down = true;
-  send_input();
+  modifiers(event);
+  int key = logical_key(event);
+  if (key)
+  {
+    g_input.keymap.keys[key].down = true;
+    if (![self hasMarkedText])
+    {
+      g_input.key = key;
+      send_input();
+    }
+  }
+  // Only the input context can commit text (including dead keys and IMEs).
+  if (!g_input.ctrl)
+    [[self inputContext] handleEvent:event];
 }
 
 - (void)keyUp:(NSEvent*)event
 {
-  if (event.keyCode < 256)
-    g_input.keymap.keys[event.keyCode].down = false;
-  send_input();
+  modifiers(event);
+  int key = logical_key(event);
+  if (key)
+    g_input.keymap.keys[key].down = false;
+}
+
+- (void)insertText:(id)text replacementRange:(NSRange)range
+{
+  [self unmarkText];
+  NSString* string = [text isKindOfClass:[NSAttributedString class]] ? [text string] : text;
+  if (!string.length)
+    return;
+  unichar ch = [string characterAtIndex:0];
+  if (ch < 0x20 || (ch >= 0x7f && ch < 0xa0) || (ch >= NSUpArrowFunctionKey && ch <= NSModeSwitchFunctionKey))
+    return;
+  const char* utf8 = string.UTF8String;
+  if (utf8)
+  {
+    g_input.text.assign(utf8);
+    send_input();
+  }
+}
+
+- (void)doCommandBySelector:(SEL)command
+{
+  // Navigation and editing commands already went through keyDown:.
+  if (command == @selector(cancelOperation:))
+    [self unmarkText];
+}
+
+- (void)setMarkedText:(id)text selectedRange:(NSRange)selected replacementRange:(NSRange)replacement
+{
+  NSAttributedString* value = [text isKindOfClass:[NSAttributedString class]] ?
+    [text copy] : [[NSAttributedString alloc] initWithString:text];
+  [marked release];
+  marked = value;
+  selection = selected;
+}
+
+- (BOOL)hasMarkedText { return marked.length != 0; }
+- (NSRange)markedRange { return NSMakeRange([self hasMarkedText] ? 0 : NSNotFound, marked.length); }
+- (NSRange)selectedRange { return selection; }
+- (NSArray*)validAttributesForMarkedText { return @[]; }
+
+- (void)unmarkText
+{
+  [marked release];
+  marked = nil;
+  selection = NSMakeRange(0, 0);
+}
+
+- (NSAttributedString*)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actual
+{
+  NSRange part = NSIntersectionRange(range, NSMakeRange(0, marked.length));
+  if (actual)
+    *actual = part;
+  return part.length ? [marked attributedSubstringFromRange:part] : nil;
+}
+
+- (NSUInteger)characterIndexForPoint:(NSPoint)point
+{
+  // The host receives committed strings, not a native backing document.
+  return NSNotFound;
+}
+
+- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual
+{
+  if (actual)
+    *actual = selection;
+  NSRect anchor = NSMakeRect(g_input.mouse.pos_x, g_input.mouse.pos_y, 1, 16);
+  return [self.window convertRectToScreen:[self convertRect:anchor toView:nil]];
+}
+
+- (void)dealloc
+{
+  [marked release];
+  [super dealloc];
 }
 
 @end
@@ -296,6 +508,12 @@ static void send_input()
 @end
 
 @implementation AppDelegate
+
+- (void)applicationWillTerminate:(NSNotification*)notification
+{
+  demo_shutdown();
+  g_draw.reset();
+}
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)sender
 {
@@ -308,12 +526,9 @@ int main(int argc, char** argv)
 {
   @autoreleasepool
   {
-    g_form = demo_create_ui();
-    g_style = demo_create_style();
-    g_draw = std::make_shared<ui_macos_wrapper>();
-    g_style->m_metrics = g_draw;
-
     [NSApplication sharedApplication];
+    demo_init();
+    g_draw = std::make_shared<ui_macos_wrapper>();
     AppDelegate* delegate = [[AppDelegate alloc] init];
     [NSApp setDelegate:delegate];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
@@ -333,7 +548,7 @@ int main(int argc, char** argv)
 
     [NSTimer scheduledTimerWithTimeInterval:(1.0 / 60.0)
                                      target:view
-                                   selector:@selector(redraw)
+                                   selector:@selector(redraw:)
                                    userInfo:nil
                                     repeats:YES];
 

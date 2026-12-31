@@ -73,5 +73,75 @@
     "directory": "/Users/j/fun/bad-ui",
     "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_color_picker.cpp",
     "file": "/Users/j/fun/bad-ui/src/ui_color_picker.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_builder.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_builder.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_section.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_section.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_edit.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_edit.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_misc.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_misc.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_table.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_table.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_tree.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_tree.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_console.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_console.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_inspector.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_inspector.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_diagnostics.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_diagnostics.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_workspace.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_workspace.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_canvas.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_canvas.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_node.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_node.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_separator.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_separator.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_swatch.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_swatch.cpp"
   }
 ]

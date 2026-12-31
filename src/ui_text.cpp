@@ -1,9 +1,8 @@
 #include "ui_text.h"
 
-#include <cstring>
-
-ui_text::ui_text(const char* text)
+ui_text::ui_text(const char* text, ui_font font)
 {
+  set_font(font);
   m_text = text;
 }
 
@@ -25,11 +24,10 @@ void ui_text::render(std::shared_ptr<ui_draw> draw_ptr)
     return;
 
   auto dim = get_dimensions();
-  draw_ptr->draw_text(m_text, dim.m_x, dim.m_y, style->m_text);
+  draw_ptr->draw_text(m_text, dim.m_x, dim.m_y, style->m_text, get_font(*style), dim.m_h);
 }
 
 float ui_text::get_min_width(std::shared_ptr<ui_style> style)
 {
-  // No text metrics available; assume a conservative 8px per character.
-  return m_text ? static_cast<float>(std::strlen(m_text)) * 8.f + style->m_padding : 0.f;
+  return style->measure_text(m_text, get_font(*style)) + style->m_padding;
 }

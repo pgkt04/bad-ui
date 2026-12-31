@@ -13,6 +13,8 @@ COMMON_SRC := \
 	src/ui_checkbox.cpp \
 	src/ui_button.cpp \
 	src/ui_text.cpp \
+	src/ui_plot.cpp \
+	src/ui_frame_stats.cpp \
 	src/ui_separator.cpp \
 	src/ui_swatch.cpp \
 	src/ui_node.cpp \
@@ -28,7 +30,7 @@ macos: $(MACOS_APP)
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
-$(MACOS_APP): $(BUILD_DIR) src/main_macos.mm $(COMMON_SRC)
+$(MACOS_APP): src/main_macos.mm $(COMMON_SRC) $(wildcard src/*.h) | $(BUILD_DIR)
 	$(CXX) -std=c++11 -Wall -Wextra -Wno-unused-parameter \
 		src/main_macos.mm $(COMMON_SRC) \
 		-framework Cocoa -o $(MACOS_APP)

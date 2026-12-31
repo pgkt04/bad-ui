@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 
 #include "demo.h"
+#include "demo_fonts.h"
 
 #include <algorithm>
 #include <cassert>
@@ -31,32 +32,62 @@ static NSCursor* hidden_cursor()
   {
     NSImage* image = [[NSImage alloc] initWithSize:NSMakeSize(1.0, 1.0)];
     cursor = [[NSCursor alloc] initWithImage:image hotSpot:NSMakePoint(0.0, 0.0)];
+    [image release];
   }
 
   return cursor;
 }
 
-class ui_macos_wrapper : public ui_draw
+struct macos_face
 {
-  CGContextRef m_context;
-  NSFont* m_font;
-  bool m_clipped;
+  NSFont* font;
+  float height;
 
-public:
-  explicit ui_macos_wrapper(CGContextRef context)
+  explicit macos_face(ui_font style)
   {
-    m_context = context;
-    m_clipped = false;
-    m_font = [NSFont fontWithName:@"Tahoma" size:13.0];
+    NSFontManager* manager = [NSFontManager sharedFontManager];
+    NSString* family = [NSString stringWithUTF8String:style.m_family];
+    NSFont* face = family ? [manager fontWithFamily:family traits:0 weight:5 size:style.m_size] : nil;
+    if (!face && family)
+      face = [NSFont fontWithName:family size:style.m_size];
+    if (!face)
+      face = [NSFont systemFontOfSize:style.m_size];
+    if (style.m_bold)
+      face = [manager convertFont:face toHaveTrait:NSBoldFontMask];
+    if (style.m_italic)
+      face = [manager convertFont:face toHaveTrait:NSItalicFontMask];
 
-    if (!m_font)
-      m_font = [NSFont systemFontOfSize:13.0];
+    font = [face retain];
+    height = static_cast<float>(std::ceil([@"Ag" sizeWithAttributes:@{ NSFontAttributeName: font }].height));
   }
 
-  virtual ~ui_macos_wrapper()
+  ~macos_face() { [font release]; }
+
+  float measure(const char* text) const
+  {
+    NSString* string = [NSString stringWithUTF8String:text];
+    return static_cast<float>([string sizeWithAttributes:@{ NSFontAttributeName: font }].width);
+  }
+};
+
+class ui_macos_wrapper : public ui_draw
+{
+  CGContextRef m_context = nullptr;
+  demo_fonts<macos_face> m_fonts;
+  bool m_clipped = false;
+
+public:
+  void set_context(CGContextRef context)
   {
     if (m_clipped)
-      CGContextRestoreGState(m_context);
+      apply_clip(nullptr);
+    m_context = context;
+  }
+
+protected:
+  float apply_font(ui_font font) override
+  {
+    return m_fonts.select(font);
   }
 
   virtual void impl_draw_line(float x0, float y0, float x1, float y1, ui_color color) override
@@ -80,12 +111,9 @@ public:
 
   virtual void impl_draw_text(const char* text, float x, float y, ui_color color) override
   {
-    if (!text)
-      return;
-
     NSString* string = [NSString stringWithUTF8String:text];
     NSDictionary* attributes = @{
-      NSFontAttributeName: m_font,
+      NSFontAttributeName: m_fonts.current().font,
       NSForegroundColorAttributeName: ns_color(color)
     };
 
@@ -94,12 +122,7 @@ public:
 
   virtual float impl_measure_text(const char* text) override
   {
-    NSString* string = [NSString stringWithUTF8String:text];
-
-    if (!string)
-      return 0.f;
-
-    return static_cast<float>([string sizeWithAttributes:@{ NSFontAttributeName: m_font }].width);
+    return m_fonts.measure(text);
   }
 
   // CGContext clipping is destructive, so wrap it in a saved graphics state
@@ -123,6 +146,8 @@ public:
     }
   }
 };
+
+static std::shared_ptr<ui_macos_wrapper> g_draw;
 
 static void send_input()
 {
@@ -172,9 +197,10 @@ static void send_input()
   CGContextSetFillColorWithColor(context, [NSColor colorWithCalibratedRed:0.26 green:0.27 blue:0.32 alpha:1.0].CGColor);
   CGContextFillRect(context, NSRectToCGRect(self.bounds));
 
-  auto draw = std::make_shared<ui_macos_wrapper>(context);
+  g_draw->set_context(context);
   if (g_form->think(g_style))
-    g_form->render(draw);
+    g_form->render(g_draw);
+  g_draw->set_context(nullptr);
 }
 
 - (void)updateMouse:(NSEvent*)event
@@ -284,6 +310,8 @@ int main(int argc, char** argv)
   {
     g_form = demo_create_ui();
     g_style = demo_create_style();
+    g_draw = std::make_shared<ui_macos_wrapper>();
+    g_style->m_metrics = g_draw;
 
     [NSApplication sharedApplication];
     AppDelegate* delegate = [[AppDelegate alloc] init];
@@ -300,6 +328,7 @@ int main(int argc, char** argv)
 
     BadUIView* view = [[BadUIView alloc] initWithFrame:frame];
     [window setContentView:view];
+    [view release];
     [window makeKeyAndOrderFront:nil];
 
     [NSTimer scheduledTimerWithTimeInterval:(1.0 / 60.0)

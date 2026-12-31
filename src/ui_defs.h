@@ -3,6 +3,30 @@
 
 #pragma once
 
+struct ui_font
+{
+  const char* m_family;
+  int m_size;
+  bool m_bold;
+  bool m_italic;
+
+  ui_font(const char* family = nullptr, int size = 0, bool bold = false, bool italic = false)
+    : m_family(family), m_size(size), m_bold(bold), m_italic(italic) {}
+
+  ui_font resolve(ui_font base) const
+  {
+    if (m_family)
+    {
+      base.m_family = m_family;
+      base.m_bold = m_bold;
+      base.m_italic = m_italic;
+    }
+    if (m_size > 0)
+      base.m_size = m_size;
+    return base;
+  }
+};
+
 class ui_dimension
 {
 public:

@@ -10,6 +10,7 @@ class ui_tab : public ui_parent
   int m_last_tab;
 public:
   ui_tab(const char* name);
+  float get_button_width(const ui_style& style) const;
   void push(std::shared_ptr<ui_object> object);
   virtual bool think(std::shared_ptr<ui_style> style_ptr) override;
   virtual void input(ui_input& input) override;

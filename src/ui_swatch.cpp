@@ -28,5 +28,5 @@ void ui_swatch::render(std::shared_ptr<ui_draw> draw_ptr)
   // their right side themselves. 1px vertical inset so adjacent rows breathe.
   //
   draw_ptr->draw_rectangle(ui_dimension(dim.m_x, dim.m_y + 1.f,
-    dim.m_w - style->m_padding, style->m_control_height - 2.f), *m_color);
+    dim.m_w - style->m_padding, dim.m_h - 2.f), *m_color);
 }

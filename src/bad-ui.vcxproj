@@ -156,6 +156,8 @@
     <ClCompile Include="ui_parent.cpp" />
     <ClCompile Include="ui_slider.cpp" />
     <ClCompile Include="ui_text.cpp" />
+    <ClCompile Include="ui_plot.cpp" />
+    <ClCompile Include="ui_frame_stats.cpp" />
     <ClCompile Include="ui_separator.cpp" />
     <ClCompile Include="ui_swatch.cpp" />
     <ClCompile Include="ui_node.cpp" />
@@ -166,6 +168,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="demo.h" />
+    <ClInclude Include="demo_fonts.h" />
     <ClInclude Include="external_input.h" />
     <ClInclude Include="ui_button.h" />
     <ClInclude Include="ui_checkbox.h" />
@@ -177,6 +180,8 @@
     <ClInclude Include="ui_parent.h" />
     <ClInclude Include="ui_slider.h" />
     <ClInclude Include="ui_text.h" />
+    <ClInclude Include="ui_plot.h" />
+    <ClInclude Include="ui_frame_stats.h" />
     <ClInclude Include="ui_separator.h" />
     <ClInclude Include="ui_swatch.h" />
     <ClInclude Include="ui_node.h" />

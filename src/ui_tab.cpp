@@ -37,6 +37,7 @@ ui_tab::ui_tab(const char* name)
 {
   set_dynamic(true);
   set_is_tab(true);
+  m_font_role = &ui_style::m_tab_font;
   // Tabs scroll their content by default when it no longer fits; the
   // scrollbar only shows up while there is actual overflow.
   set_scroll_enabled(true);
@@ -44,6 +45,11 @@ ui_tab::ui_tab(const char* name)
   m_name = name;
   m_button_pressed = false;
   m_last_tab = -1;
+}
+
+float ui_tab::get_button_width(const ui_style& style) const
+{
+  return style.measure_text(m_name, get_font(style)) + style.m_padding * 2.f;
 }
 
 void ui_tab::push(std::shared_ptr<ui_object> object)
@@ -69,7 +75,7 @@ void ui_tab::input(ui_input& input)
 
   /// if the area is pressed
   auto tab_area = get_dimensions();
-  tab_area.m_h = get_style()->m_control_height;
+  tab_area.m_h = get_tab_height();
   auto fresh_press = take_fresh_press(input);
 
   if (input.mouse.buttons[ui_button_left])
@@ -96,15 +102,12 @@ void ui_tab::render(std::shared_ptr<ui_draw> draw_ptr)
   auto dimensions = get_dimensions();
   auto style = get_style();
 
-  /// background
-  /// draw_ptr->draw_rectangle(ui_dimension(dimensions.m_x, dimensions.m_y, dimensions.m_w, dimensions.m_h), style->m_text);
-
-  auto tab_area = ui_dimension(dimensions.m_x, dimensions.m_y, dimensions.m_w, style->m_control_height);
+  auto tab_area = ui_dimension(dimensions.m_x, dimensions.m_y, dimensions.m_w, get_tab_height());
   auto color = get_selected() ? selected_tab_color(style->m_foreground) : style->m_foreground;
 
   draw_ptr->draw_rectangle(tab_area, color);
   auto text_x = dimensions.m_x + style->m_padding + rounded_tab_text_offset(dimensions, get_parent_dimensions(), style);
-  draw_ptr->draw_text(m_name, text_x, dimensions.m_y, style->m_text);
+  draw_ptr->draw_text(m_name, text_x, dimensions.m_y, style->m_text, get_font(*style), tab_area.m_h);
 
   /// Render all children
   if (get_selected())

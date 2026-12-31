@@ -12,6 +12,7 @@ class ui_form : public ui_parent
 {
   int m_tab_setting;
   const char* m_title;
+  float m_title_height = 0.f;
   bool m_depth_enable;
 
   /// mouse caching for drag handling

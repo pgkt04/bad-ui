@@ -18,7 +18,7 @@ void ui_parent::add_child(std::shared_ptr<ui_object> object)
   m_children.push_back(object);
 }
 
-std::vector<std::shared_ptr<ui_object>> ui_parent::get_children()
+const std::vector<std::shared_ptr<ui_object>>& ui_parent::get_children() const
 {
   return m_children;
 }
@@ -50,7 +50,7 @@ static float clamp_scroll_value(float value, float max_value)
   return value;
 }
 
-static ui_dimension get_scroll_viewport(ui_object* object, std::shared_ptr<ui_style> style)
+static ui_dimension get_scroll_viewport(ui_object* object)
 {
   auto dimensions = object->get_dimensions();
 
@@ -61,8 +61,8 @@ static ui_dimension get_scroll_viewport(ui_object* object, std::shared_ptr<ui_st
     auto parent = object->get_parent_dimensions();
     dimensions.m_x = parent.m_x;
     dimensions.m_w = parent.m_w;
-    dimensions.m_y += style->m_control_height;
-    dimensions.m_h -= style->m_control_height;
+    dimensions.m_y += object->get_tab_height();
+    dimensions.m_h -= object->get_tab_height();
   }
 
   if (dimensions.m_h < 0.f)
@@ -145,7 +145,7 @@ static ui_dimension get_scrollbar_thumb(ui_dimension track, float viewport_heigh
 void ui_parent::input_children(ui_input& input, bool allow_scroll)
 {
   auto style = get_style();
-  auto viewport = style ? get_scroll_viewport(this, style) : get_dimensions();
+  auto viewport = get_scroll_viewport(this);
   auto max_scroll = m_content_height > viewport.m_h ? m_content_height - viewport.m_h : 0.f;
   auto scroll_active = allow_scroll && m_scroll_enabled;
 
@@ -221,23 +221,20 @@ void ui_parent::input_children(ui_input& input, bool allow_scroll)
   }
 }
 
-void ui_parent::handle_relocations(std::shared_ptr<ui_style> style_ptr)
+void ui_parent::handle_relocations(std::shared_ptr<ui_style> style_ptr, float title_height)
 {
-  // Relocate all its children with the initial default first
-  //
   auto dimensions = get_dimensions();
-  auto viewport = get_scroll_viewport(this, style_ptr);
-  // Tabs and columns lay out inside their content viewport. Forms still reserve
-  // their title bar here because the form itself does not report as a tab.
-  auto uses_viewport = get_is_col() || get_is_tab();
-  auto dynamic_height = (uses_viewport ? viewport.m_h : dimensions.m_h) - style_ptr->m_padding;
-  auto dynamic_y = uses_viewport ? viewport.m_y + style_ptr->m_padding :
-    dimensions.m_y + style_ptr->m_control_height + style_ptr->m_padding;
+  auto viewport = get_scroll_viewport(this);
+  auto dynamic_height = viewport.m_h - style_ptr->m_padding - title_height;
+  if (title_height > 0.f)
+    dynamic_height -= style_ptr->m_padding;
+  auto dynamic_y = viewport.m_y + title_height + style_ptr->m_padding;
   auto content_start_y = dynamic_y;
   auto dynamic_x = get_is_tab() ? get_parent_dimensions().m_x : get_is_col() ?
     dimensions.m_x : dimensions.m_x + style_ptr->m_padding;
   auto dynamic_objects = 0;
   auto hidden_objects = 0;
+  auto tab_height = 0.f;
   auto dynamic_width = get_is_tab() ? get_parent_dimensions().m_w : dimensions.m_w;
 
   // Predetermine children height and width
@@ -249,13 +246,21 @@ void ui_parent::handle_relocations(std::shared_ptr<ui_style> style_ptr)
     if (child->get_dynamic())
     {
       if (child->get_is_tab())
+      {
         hidden_objects += 1;
+        auto height = child->get_row_height(*style_ptr);
+        if (height > tab_height)
+          tab_height = height;
+      }
       else
         dynamic_objects += 1;
     }
     else
     {
-      dynamic_height -= (style_ptr->m_control_height + style_ptr->m_padding);
+      auto dim = child->get_dimensions();
+      dim.m_h = child->get_row_height(*style_ptr);
+      child->set_dimensions(dim);
+      dynamic_height -= dim.m_h + style_ptr->m_padding;
     }
   }
 
@@ -266,10 +271,7 @@ void ui_parent::handle_relocations(std::shared_ptr<ui_style> style_ptr)
     dynamic_height /= static_cast<float>(dynamic_objects);
 
   if (hidden_objects > 0)
-  {
-    dynamic_height -= (style_ptr->m_control_height + style_ptr->m_padding);
     dynamic_width /= static_cast<float>(hidden_objects);
-  }
 
   // Fixed-height children can demand more room than the parent has. Dynamic
   // children must not go negative then, otherwise the layout walks backwards
@@ -310,12 +312,13 @@ void ui_parent::handle_relocations(std::shared_ptr<ui_style> style_ptr)
         + (dynamic_width * static_cast<float>(ignore_index)) : dynamic_x,
         (child->get_is_tab() ? tab_y : dynamic_y) - m_scroll_offset,
         child->get_is_tab() ? dynamic_width : (this->get_is_tab() ? get_parent_dimensions().m_w : dimensions.m_w) - scroll_reserve,
-        child->get_dynamic() ? dynamic_height : style_ptr->m_control_height
+        child->get_dynamic() ? dynamic_height : child->get_dimensions().m_h
       ));
 
     if (child->get_is_tab())
     {
       ignore_index += 1;
+      child->set_tab_height(tab_height);
 
       // tab autofill
       // move dynamic_y to the tabs height
@@ -325,7 +328,7 @@ void ui_parent::handle_relocations(std::shared_ptr<ui_style> style_ptr)
         auto parent_obj = std::dynamic_pointer_cast<ui_parent>(child);
         for (auto sub_child : parent_obj->get_children())
         {
-          dynamic_y += sub_child->get_dimensions().m_h + (style_ptr->m_padding * 2) + style_ptr->m_control_height;
+          dynamic_y += sub_child->get_row_height(*style_ptr) + style_ptr->m_padding;
         }
       }
 
@@ -345,9 +348,9 @@ void ui_parent::handle_relocations(std::shared_ptr<ui_style> style_ptr)
           // calculate the group's childrens height, then set its height
           //
           auto parent_obj = std::dynamic_pointer_cast<ui_parent>(child);
-          auto children_size = parent_obj->get_children().size();
-          auto height_per_child = style_ptr->m_padding + style_ptr->m_control_height;
-          auto autofill_height = height_per_child * children_size;
+          auto autofill_height = 0.f;
+          for (const auto& item : parent_obj->get_children())
+            autofill_height += item->get_row_height(*style_ptr) + style_ptr->m_padding;
           dynamic_y += autofill_height;
 
           auto child_dimensions = child->get_dimensions();
@@ -362,12 +365,7 @@ void ui_parent::handle_relocations(std::shared_ptr<ui_style> style_ptr)
       }
       else
       {
-        // for all other children, set height as a regular control
-        //
-        if (!child->get_dynamic())
-          dynamic_y += style_ptr->m_padding + style_ptr->m_control_height;
-        else
-          dynamic_y += dynamic_height + style_ptr->m_padding;
+        dynamic_y += style_ptr->m_padding + child->get_dimensions().m_h;
 
         // set x padding for non auto-filling children (aka all controls)
         // the row also shrinks by the same amount, otherwise it overhangs the
@@ -396,6 +394,10 @@ void ui_parent::handle_relocations(std::shared_ptr<ui_style> style_ptr)
   // above counts their trailing padding and would otherwise report a phantom
   // overflow that shows a needless scrollbar.
   if ((dynamic_objects > 0 || hidden_objects > 0) && dynamic_fits)
+    m_content_height = viewport.m_h;
+  // Start scrolling when a row clips, but keep the lane until the bottom padding fits too.
+  else if (!m_scroll_lane_active && m_content_height > viewport.m_h &&
+           m_content_height - style_ptr->m_padding <= viewport.m_h)
     m_content_height = viewport.m_h;
 
   max_scroll = m_content_height > viewport.m_h ? m_content_height - viewport.m_h : 0.f;
@@ -439,6 +441,7 @@ void ui_parent::handle_relocations(std::shared_ptr<ui_style> style_ptr)
       {
         child->set_selected(true);
         m_last_tab = index;
+        break;
       }
     }
   }
@@ -460,8 +463,7 @@ void ui_parent::handle_relocations(std::shared_ptr<ui_style> style_ptr)
 
 void ui_parent::render_children(std::shared_ptr<ui_draw> draw_ptr, bool draw_scrollbar)
 {
-  auto style = get_style();
-  auto viewport = style ? get_scroll_viewport(this, style) : get_dimensions();
+  auto viewport = get_scroll_viewport(this);
   // Only clip while the content actually overflows. When everything fits the
   // clip would do nothing but shave the border of children that sit flush
   // with the viewport edges.
@@ -508,7 +510,7 @@ void ui_parent::render_scrollbar(std::shared_ptr<ui_draw> draw_ptr)
   if (!style)
     return;
 
-  auto viewport = get_scroll_viewport(this, style);
+  auto viewport = get_scroll_viewport(this);
 
   if (m_content_height <= viewport.m_h || viewport.m_h <= 0.f)
     return;
@@ -538,5 +540,5 @@ float ui_parent::get_min_width(std::shared_ptr<ui_style> style)
       min_width = child_min;
   }
 
-  return min_width;
+  return m_scroll_lane_active ? min_width + 10.f : min_width;
 }

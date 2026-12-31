@@ -2,9 +2,8 @@
 
 #include "ui_control.h"
 
-class ui_color_picker : public ui_control
+class ui_color_picker : public ui_field
 {
-  const char* m_name;
   ui_color* m_color;
   bool m_open;
   bool m_pressed;

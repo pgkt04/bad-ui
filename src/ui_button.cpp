@@ -1,15 +1,9 @@
 #include "ui_button.h"
 
-#include <cstring>
-
 static ui_dimension get_button_area(ui_dimension dimension, std::shared_ptr<ui_style> style)
 {
-  return ui_dimension(
-    dimension.m_x,
-    dimension.m_y,
-    dimension.m_w - style->m_padding,
-    style->m_control_height
-  );
+  dimension.m_w -= style->m_padding;
+  return dimension;
 }
 
 ui_button::ui_button(const char* name, std::function<void()> callback)
@@ -71,20 +65,18 @@ void ui_button::render(std::shared_ptr<ui_draw> draw_ptr)
     return;
 
   auto button_area = get_button_area(get_dimensions(), style);
-  auto text_width = static_cast<float>(std::strlen(m_name)) * 6.f;
+  auto font = get_font(*style);
+  auto text_width = draw_ptr->measure_text(m_name, font);
   auto text_x = button_area.m_x + (button_area.m_w - text_width) * 0.5f;
 
   if (text_x < button_area.m_x + style->m_padding)
     text_x = button_area.m_x + style->m_padding;
 
   draw_ptr->draw_rectangle(button_area, m_pressed ? style->m_accent : style->m_foreground);
-  draw_ptr->draw_text(m_name, text_x, button_area.m_y, style->m_text);
+  draw_ptr->draw_text(m_name, text_x, button_area.m_y, style->m_text, font, button_area.m_h);
 }
 
 float ui_button::get_min_width(std::shared_ptr<ui_style> style)
 {
-  // Centered label at ~8px per character plus a padding on each side.
-  auto label = m_name ? static_cast<float>(std::strlen(m_name)) * 8.f : 0.f;
-
-  return label + style->m_padding * 2.f;
+  return style->measure_text(m_name, get_font(*style)) + style->m_padding * 3.f;
 }

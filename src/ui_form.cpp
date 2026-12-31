@@ -1,4 +1,5 @@
 #include "ui_form.h"
+#include "ui_tab.h"
 #include <cmath>
 
 static float clamp_rounding(float value)
@@ -118,6 +119,7 @@ static void draw_resize_grip(std::shared_ptr<ui_draw> draw_ptr, ui_dimension gri
 ui_form::ui_form(ui_dimension dimensions, const char* title, int tab_setting, bool depth_enable)
 {
   set_dimensions(dimensions);
+  m_font_role = &ui_style::m_title_font;
   m_title = title;
   m_tab_setting = tab_setting;
   m_depth_enable = depth_enable;
@@ -150,15 +152,24 @@ static void get_min_window_size(ui_parent* parent, std::shared_ptr<ui_style> sty
     return;
 
   auto tab_count = 0.f;
+  auto tab_width = 60.f;
+  ui_object* first_tab = nullptr;
+  bool selected = false;
 
-  for (auto child : parent->get_children())
+  for (const auto& child : parent->get_children())
   {
     if (child->get_is_tab())
     {
       tab_count += 1.f;
+      auto tab = dynamic_cast<ui_tab*>(child.get());
+      if (tab)
+        tab_width = max_float(tab_width, tab->get_button_width(*style));
 
+      if (!first_tab)
+        first_tab = child.get();
       if (!child->get_selected())
         continue;
+      selected = true;
     }
 
     auto child_min = child->get_min_width(style);
@@ -167,9 +178,12 @@ static void get_min_window_size(ui_parent* parent, std::shared_ptr<ui_style> sty
       min_width = child_min;
   }
 
+  if (first_tab && !selected)
+    min_width = max_float(min_width, first_tab->get_min_width(style));
+
   // The strip splits the width evenly across the tab buttons; keep each one
   // wide enough to stay readable and clickable.
-  auto strip_min = tab_count * 60.f;
+  auto strip_min = tab_count * tab_width;
 
   if (strip_min > min_width)
     min_width = strip_min;
@@ -186,6 +200,10 @@ bool ui_form::think(std::shared_ptr<ui_style> style_ptr)
 
   float min_width, min_height;
   get_min_window_size(this, style_ptr, min_width, min_height);
+  auto font = get_font(*style_ptr);
+  m_title_height = max_float(style_ptr->m_window_title_height, style_ptr->line_height(font));
+  if (style_ptr->m_window_min_dynamic)
+    min_width = max_float(min_width, style_ptr->measure_text(m_title, font) + style_ptr->m_padding * 2.f);
 
   if (m_resizing)
   {
@@ -227,13 +245,10 @@ bool ui_form::think(std::shared_ptr<ui_style> style_ptr)
     }
   }
 
-  handle_relocations(style_ptr);
+  handle_relocations(style_ptr, m_title_height);
 
-  for (auto child : get_children())
-  {
-    child->set_style(style_ptr);
+  for (const auto& child : get_children())
     child->think(style_ptr);
-  }
 
   return true;
 }
@@ -248,7 +263,7 @@ void ui_form::input(ui_input& input)
   if (style)
   {
     auto draggable_area = get_dimensions();
-    draggable_area.m_h = style->m_window_title_height;
+    draggable_area.m_h = m_title_height;
     auto grip_area = get_resize_grip_area(get_dimensions(), style);
     auto fresh_press = take_fresh_press(input);
 
@@ -301,7 +316,7 @@ void ui_form::render(std::shared_ptr<ui_draw> draw_ptr)
 
   // text area
   auto text_dimension = dimensions;
-  text_dimension.m_h = style->m_window_title_height;
+  text_dimension.m_h = m_title_height;
 
   if (style->m_window_rounding_enabled)
     draw_rounded_rect_with_radius(draw_ptr, text_dimension, style->m_foreground, window_radius, true);
@@ -315,7 +330,7 @@ void ui_form::render(std::shared_ptr<ui_draw> draw_ptr)
   if (style->m_window_rounding_enabled)
     title_x += window_radius * 0.5f;
 
-  draw_ptr->draw_text(m_title, title_x, dimensions.m_y, style->m_accent);
+  draw_ptr->draw_text(m_title, title_x, dimensions.m_y, style->m_accent, get_font(*style), m_title_height);
 
   // render all children
 

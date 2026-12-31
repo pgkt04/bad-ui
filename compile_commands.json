@@ -31,6 +31,16 @@
   },
   {
     "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_plot.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_plot.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
+    "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_frame_stats.cpp",
+    "file": "/Users/j/fun/bad-ui/src/ui_frame_stats.cpp"
+  },
+  {
+    "directory": "/Users/j/fun/bad-ui",
     "command": "clang++ -std=c++11 -Wall -Wextra -Wno-unused-parameter src/ui_group.cpp",
     "file": "/Users/j/fun/bad-ui/src/ui_group.cpp"
   },

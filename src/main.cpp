@@ -1,8 +1,12 @@
 #ifdef _WIN32
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <Windows.h>
 #include <cassert>
 #include "demo.h"
+#include "demo_fonts.h"
 #include "ui_win_input.h"
 #include "external_input.h"
 #include <d3d9.h>
@@ -22,38 +26,89 @@ static D3DPRESENT_PARAMETERS    g_d3dpp = {};
 LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
 bool create_device(HWND window_handle);
 void cleanup_device();
-void reset_device();
 void begin_input_thread();
+
+struct dx9_face
+{
+  ID3DXFont* font = nullptr;
+  float height;
+
+  dx9_face(ui_font style, LPDIRECT3DDEVICE9 device)
+  {
+    auto create = [&](const char* family)
+    {
+      return D3DXCreateFontA(device, -style.m_size, 0, style.m_bold ? FW_BOLD : FW_NORMAL,
+        1, style.m_italic, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, family, &font);
+    };
+    if (FAILED(create(style.m_family)))
+      create("Tahoma");
+
+    TEXTMETRICA metrics = {};
+    height = font && font->GetTextMetricsA(&metrics) ? static_cast<float>(metrics.tmHeight) : style.m_size + 2.f;
+  }
+
+  ~dx9_face()
+  {
+    if (font)
+      font->Release();
+  }
+
+  float measure(const char* text) const
+  {
+    RECT rect = {};
+    if (font)
+      font->DrawTextA(nullptr, text, -1, &rect, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX, 0);
+    return static_cast<float>(rect.right - rect.left);
+  }
+};
 
 class ui_dx9_wrapper : public ui_draw
 {
   LPDIRECT3DDEVICE9 m_device;
-  ID3DXFont* m_font;
+  ID3DXLine* m_line = nullptr;
+  demo_fonts<dx9_face> m_fonts;
 
-public:
-  ui_dx9_wrapper()
+  void release_resources()
   {
-    m_device = nullptr;
-    m_font = nullptr;
+    m_fonts.clear();
+    if (m_line)
+    {
+      m_line->Release();
+      m_line = nullptr;
+    }
   }
 
-  void set_device(LPDIRECT3DDEVICE9 device)
+public:
+  explicit ui_dx9_wrapper(LPDIRECT3DDEVICE9 device) : m_device(device)
   {
-    m_device = device;
+    D3DXCreateLine(m_device, &m_line);
+  }
+
+  ~ui_dx9_wrapper() override { release_resources(); }
+
+  HRESULT reset_device(D3DPRESENT_PARAMETERS& params)
+  {
+    release_resources();
+    HRESULT result = m_device->Reset(&params);
+    if (SUCCEEDED(result))
+      result = D3DXCreateLine(m_device, &m_line);
+    return result;
+  }
+
+protected:
+  float apply_font(ui_font font) override
+  {
+    return m_fonts.select(font, m_device);
   }
 
   virtual void impl_draw_line(float x0, float y0, float x1, float y1, ui_color color) override
   {
-    assert(m_device);
+    if (!m_line || FAILED(m_line->Begin()))
+      return;
 
-    ID3DXLine* m_Line;
-    D3DXCreateLine(m_device, &m_Line);
     D3DXVECTOR2 line[] = { D3DXVECTOR2(x0, y0), D3DXVECTOR2(x1, y1) };
-    m_Line->SetWidth(1);
-    m_Line->Begin();
-    m_Line->Draw(line, 2, color.get_argb());
-    m_Line->End();
-    m_Line->Release();
+    m_line->Draw(line, 2, color.get_argb());
+    m_line->End();
   }
 
   virtual void impl_draw_rectangle(ui_dimension dimension, ui_color color) override
@@ -66,34 +121,15 @@ public:
 
   virtual void impl_draw_text(const char* text, float x, float y, ui_color color) override
   {
-    assert(m_font);
-    auto rect = RECT{ (LONG)x, (LONG)y, (LONG)x, (LONG)y };
-    constexpr int left = 0;
-    constexpr int center = 1;
-    constexpr int right = 2;
-    constexpr int orientation = left;
-    switch (orientation)
-    {
-    case left:
-      m_font->DrawTextA(NULL, text, -1, &rect, DT_LEFT | DT_NOCLIP, color.get_argb());
-      break;
-    case center:
-      m_font->DrawTextA(NULL, text, -1, &rect, DT_CENTER | DT_NOCLIP, color.get_argb());
-      break;
-    case right:
-      m_font->DrawTextA(NULL, text, -1, &rect, DT_RIGHT | DT_NOCLIP, color.get_argb());
-      break;
-    default:
-      break;
-    }
+    auto font = m_fonts.current().font;
+    RECT rect = { (LONG)x, (LONG)y, (LONG)x, (LONG)y };
+    if (font)
+      font->DrawTextA(nullptr, text, -1, &rect, DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX, color.get_argb());
   }
 
   virtual float impl_measure_text(const char* text) override
   {
-    assert(m_font);
-    auto rect = RECT{ 0, 0, 0, 0 };
-    m_font->DrawTextA(NULL, text, -1, &rect, DT_CALCRECT | DT_LEFT | DT_NOCLIP, 0);
-    return static_cast<float>(rect.right - rect.left);
+    return m_fonts.measure(text);
   }
 
   // Scissor rect so partially visible text is clipped pixel perfect.
@@ -119,12 +155,6 @@ public:
     {
       m_device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
     }
-  }
-
-  void set_font(const char* caption, int height, bool bold, bool italic)
-  {
-    assert(m_device);
-    D3DXCreateFontA(m_device, height, 0, (bold) ? FW_BOLD : FW_NORMAL, 1, (italic) ? 1 : 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, caption, &m_font);
   }
 };
 
@@ -177,12 +207,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #endif
 
   // Create application window
-  WNDCLASSEX wc = {
-    sizeof(WNDCLASSEX),
+  WNDCLASSEXA wc = {
+    sizeof(WNDCLASSEXA),
     CS_CLASSDC, window_proc,
     0L,
     0L,
-    GetModuleHandle(0),
+    GetModuleHandleA(nullptr),
     NULL,
     NULL,
     NULL,
@@ -191,9 +221,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     NULL
   };
 
-  RegisterClassEx(&wc);
+  RegisterClassExA(&wc);
 
-  const auto hwnd = ::CreateWindow(
+  const auto hwnd = ::CreateWindowA(
     wc.lpszClassName,
     "Bad UI Demo",
     WS_OVERLAPPEDWINDOW,
@@ -216,31 +246,47 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
   // Initialise
   if (!create_device(hwnd))
+  {
+    cleanup_device();
     return EXIT_FAILURE;
+  }
 
-  // setup 
-  auto draw_ptr = std::make_shared< ui_dx9_wrapper >();
-  draw_ptr->set_device(g_pd3dDevice);
-  draw_ptr->set_font("Tahoma", 13, false, false);
-
+  auto draw_ptr = std::make_shared<ui_dx9_wrapper>(g_pd3dDevice);
   auto color_scheme = demo_create_style();
+  color_scheme->m_metrics = draw_ptr;
 
   // setup a template menu
   g_form = demo_create_ui();
 
-  MSG msg;
-  ZeroMemory(&msg, sizeof(msg));
+  MSG msg = {};
+  bool device_lost = false;
+  int status = EXIT_SUCCESS;
   while (msg.message != WM_QUIT)
   {
-    if (PeekMessage(&msg, nullptr, 0U, 0U, PM_REMOVE))
+    if (PeekMessageA(&msg, nullptr, 0U, 0U, PM_REMOVE))
     {
       TranslateMessage(&msg);
-      DispatchMessage(&msg);
+      DispatchMessageA(&msg);
       continue;
     }
 
-    // do get device here
-    draw_ptr->set_device(g_pd3dDevice);
+    if (device_lost)
+    {
+      auto state = g_pd3dDevice->TestCooperativeLevel();
+      if (state == D3DERR_DEVICENOTRESET)
+        state = draw_ptr->reset_device(g_d3dpp);
+      if (state == D3DERR_DEVICELOST)
+      {
+        Sleep(10);
+        continue;
+      }
+      if (FAILED(state))
+      {
+        status = EXIT_FAILURE;
+        break;
+      }
+      device_lost = false;
+    }
 
     g_pd3dDevice->SetRenderState(D3DRS_ZENABLE, FALSE);
     g_pd3dDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
@@ -272,24 +318,29 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
       nullptr
     );
 
-    /// Handle loss of D3D9 device
-    if (result == D3DERR_DEVICELOST && g_pd3dDevice->TestCooperativeLevel() == D3DERR_DEVICENOTRESET)
-      reset_device();
+    device_lost = result == D3DERR_DEVICELOST;
   }
 
-  return EXIT_SUCCESS;
+  g_form.reset();
+  color_scheme->m_metrics.reset();
+  draw_ptr.reset();
+  cleanup_device();
+  return status;
 }
 
 LRESULT CALLBACK window_proc(const HWND hwnd, const UINT message, const WPARAM wParam, const LPARAM lParam)
 {
-#if 1
-  auto win_input = win_input::get_input(message, wParam, lParam);
+  if (message == WM_DESTROY)
+  {
+    PostQuitMessage(0);
+    return 0;
+  }
 
+  auto input = win_input::get_input(message, wParam, lParam);
   if (g_form)
-    g_form->input(win_input);
-#endif
+    g_form->input(input);
 
-  return DefWindowProc(hwnd, message, wParam, lParam);
+  return DefWindowProcA(hwnd, message, wParam, lParam);
 }
 
 // converts event_data into ui_input format
@@ -366,11 +417,6 @@ void cleanup_device()
     g_pD3D->Release();
     g_pD3D = nullptr;
   }
-}
-
-void reset_device()
-{
-  auto hr = g_pd3dDevice->Reset(&g_d3dpp);
 }
 
 #endif

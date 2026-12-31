@@ -23,11 +23,11 @@ public:
   ui_parent();
 
   void add_child(std::shared_ptr<ui_object> object);
-  std::vector<std::shared_ptr<ui_object>> get_children();
+  const std::vector<std::shared_ptr<ui_object>>& get_children() const;
   bool get_scroll_enabled();
   void set_scroll_enabled(bool enabled);
   void input_children(ui_input& input, bool allow_scroll = true);
-  void handle_relocations(std::shared_ptr<ui_style> style_ptr);
+  void handle_relocations(std::shared_ptr<ui_style> style_ptr, float title_height = 0.f);
   void render_children(std::shared_ptr<ui_draw> draw_ptr, bool draw_scrollbar = true);
   void render_scrollbar(std::shared_ptr<ui_draw> draw_ptr);
   virtual float get_min_width(std::shared_ptr<ui_style> style) override;

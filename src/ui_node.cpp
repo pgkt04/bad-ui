@@ -3,6 +3,7 @@
 ui_node::ui_node(const char* title, float local_x, float local_y, float width)
 {
   m_title = title;
+  m_font_role = &ui_style::m_title_font;
   m_local_x = local_x;
   m_local_y = local_y;
   m_width = width;
@@ -41,15 +42,6 @@ ui_node_port ui_node::get_port(int index) const
   return m_ports[static_cast<size_t>(index)];
 }
 
-// Top of the i-th content row; think() and the port anchors share this so
-// ports always line up with their rows.
-//
-static float get_row_y(ui_dimension dimension, std::shared_ptr<ui_style> style, int row)
-{
-  return dimension.m_y + style->m_control_height + style->m_padding
-    + (style->m_control_height + style->m_padding) * static_cast<float>(row);
-}
-
 void ui_node::get_port_pos(int index, float& out_x, float& out_y)
 {
   auto style = get_style();
@@ -66,13 +58,13 @@ void ui_node::get_port_pos(int index, float& out_x, float& out_y)
   auto dim = get_dimensions();
   auto port = m_ports[static_cast<size_t>(index)];
 
-  out_x = port.m_is_input ? dim.m_x : dim.m_x + dim.m_w;
-  out_y = get_row_y(dim, style, port.m_row) + style->m_control_height * 0.5f;
-}
+  const auto& children = get_children();
+  if (port.m_row < 0 || static_cast<size_t>(port.m_row) >= children.size())
+    return;
 
-static ui_dimension get_title_area(ui_dimension dimension, std::shared_ptr<ui_style> style)
-{
-  return ui_dimension(dimension.m_x, dimension.m_y, dimension.m_w, style->m_control_height);
+  auto row = children[static_cast<size_t>(port.m_row)]->get_dimensions();
+  out_x = port.m_is_input ? dim.m_x : dim.m_x + dim.m_w;
+  out_y = row.m_y + row.m_h * 0.5f;
 }
 
 void ui_node::input(ui_input& input)
@@ -107,7 +99,9 @@ void ui_node::input(ui_input& input)
   if (input.handled)
     return;
 
-  if (fresh_press && UI_IN_AREA(input.mouse, get_title_area(dim, style)))
+  auto title = dim;
+  title.m_h = get_row_height(*style);
+  if (fresh_press && UI_IN_AREA(input.mouse, title))
   {
     m_dragging = true;
     m_drag_dx = input.mouse.pos_x - dim.m_x;
@@ -128,29 +122,33 @@ bool ui_node::think(std::shared_ptr<ui_style> style_ptr)
   set_style(style_ptr);
 
   auto origin = get_parent_dimensions();
-  auto children = get_children();
-  // The per-row pitch already carries one padding after the last row, which
-  // becomes the bottom inset and matches the title-to-row gap.
-  //
-  auto height = style_ptr->m_control_height + style_ptr->m_padding
-    + (style_ptr->m_control_height + style_ptr->m_padding) * static_cast<float>(children.size());
-
-  auto dim = ui_dimension(origin.m_x + m_local_x, origin.m_y + m_local_y, m_width, height);
-  set_dimensions(dim);
-
-  // Standard rows under the title bar: rows run to the node's right edge and
-  // each control trims one padding off its right side itself.
-  //
-  auto row = 0;
-
-  for (auto child : children)
+  auto offset = get_row_height(*style_ptr) + style_ptr->m_padding;
+  auto height = offset;
+  auto width = m_width;
+  for (const auto& child : get_children())
   {
+    auto row = child->get_dimensions();
+    row.m_h = child->get_row_height(*style_ptr);
+    child->set_dimensions(row);
+    height += row.m_h + style_ptr->m_padding;
+    auto required = child->get_min_width(style_ptr) + style_ptr->m_padding;
+    if (required > width)
+      width = required;
+  }
+  auto title_width = style_ptr->measure_text(m_title, get_font(*style_ptr)) + style_ptr->m_padding * 2.f;
+  if (title_width > width)
+    width = title_width;
+
+  auto dim = ui_dimension(origin.m_x + m_local_x, origin.m_y + m_local_y, width, height);
+  set_dimensions(dim);
+  for (const auto& child : get_children())
+  {
+    auto row_height = child->get_dimensions().m_h;
     child->set_parent_dimensions(dim);
-    child->set_dimensions(ui_dimension(dim.m_x + style_ptr->m_padding,
-      get_row_y(dim, style_ptr, row), dim.m_w - style_ptr->m_padding,
-      style_ptr->m_control_height));
+    child->set_dimensions(ui_dimension(dim.m_x + style_ptr->m_padding, dim.m_y + offset,
+      dim.m_w - style_ptr->m_padding, row_height));
     child->think(style_ptr);
-    row += 1;
+    offset += row_height + style_ptr->m_padding;
   }
 
   return true;
@@ -164,7 +162,8 @@ void ui_node::render(std::shared_ptr<ui_draw> draw_ptr)
     return;
 
   auto dim = get_dimensions();
-  auto title = get_title_area(dim, style);
+  auto title = dim;
+  title.m_h = get_row_height(*style);
 
   // Opaque background first (hides grid/wires), then a translucent foreground
   // wash so the body reads slightly lighter than the canvas behind it.
@@ -173,7 +172,7 @@ void ui_node::render(std::shared_ptr<ui_draw> draw_ptr)
   draw_ptr->draw_rectangle(dim, ui_color(style->m_foreground.m_r,
     style->m_foreground.m_g, style->m_foreground.m_b, 40.f));
   draw_ptr->draw_rectangle(title, style->m_foreground);
-  draw_ptr->draw_text(m_title, title.m_x + style->m_padding, title.m_y, style->m_text);
+  draw_ptr->draw_text(m_title, title.m_x + style->m_padding, title.m_y, style->m_text, get_font(*style), title.m_h);
 
   render_children(draw_ptr, false);
 

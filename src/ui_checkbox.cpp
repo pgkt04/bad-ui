@@ -1,7 +1,5 @@
 #include "ui_checkbox.h"
 
-#include <cstring>
-
 ui_checkbox::ui_checkbox(const char* name, bool* checked)
 {
   m_name = name;
@@ -16,13 +14,14 @@ bool ui_checkbox::think(std::shared_ptr<ui_style> style_ptr)
 
 void ui_checkbox::input(ui_input& input)
 {
-  if (!get_style())
+  auto style = get_style();
+  if (!style)
     return;
 
-  auto style = get_style();
-  auto dimension = get_dimensions();
-  auto box_area = ui_dimension(dimension.m_x, dimension.m_y,
-    style->m_control_height, style->m_control_height);
+  auto box_area = get_dimensions();
+  auto width = box_area.m_h + style->m_padding + style->measure_text(m_name, get_font(*style));
+  if (width < box_area.m_w)
+    box_area.m_w = width;
   auto fresh_press = take_fresh_press(input);
 
   if (!input.mouse.buttons[ui_button_left])
@@ -55,8 +54,7 @@ void ui_checkbox::render(std::shared_ptr<ui_draw> draw_ptr)
   // we define the w and h here, since we are actually reserved the entire row
   //
   auto dim = get_dimensions();
-  dim.m_w = style->m_control_height;
-  dim.m_h = style->m_control_height;
+  dim.m_w = dim.m_h;
 
   auto base_col = style->m_foreground;
 
@@ -65,13 +63,10 @@ void ui_checkbox::render(std::shared_ptr<ui_draw> draw_ptr)
 
   draw_ptr->draw_rectangle(dim, base_col);
   draw_ptr->draw_text(m_name, dim.m_x + dim.m_w + style->m_padding,
-    dim.m_y, style->m_text);
+    dim.m_y, style->m_text, get_font(*style), dim.m_h);
 }
 
 float ui_checkbox::get_min_width(std::shared_ptr<ui_style> style)
 {
-  // Box, one padding, then the label at ~8px per character.
-  auto label = m_name ? static_cast<float>(std::strlen(m_name)) * 8.f : 0.f;
-
-  return style->m_control_height + style->m_padding + label + style->m_padding;
+  return get_row_height(*style) + style->measure_text(m_name, get_font(*style)) + style->m_padding * 2.f;
 }

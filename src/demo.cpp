@@ -1,15 +1,78 @@
 #include "demo.h"
 
+#include <chrono>
+
+class demo_performance_tab : public ui_tab
+{
+  using clock = std::chrono::steady_clock;
+  clock::time_point m_previous;
+  bool m_recording = true;
+  bool m_has_previous = false;
+  std::shared_ptr<ui_frame_stats> m_stats;
+  std::shared_ptr<ui_plot> m_fps;
+  std::shared_ptr<ui_plot> m_time;
+
+public:
+  demo_performance_tab() : ui_tab("Performance")
+  {
+    const auto frames = 240;
+    const auto target = 60.f;
+    m_stats = std::make_shared<ui_frame_stats>(frames, 1000.f / target);
+    m_fps = std::make_shared<ui_plot>("Frame rate", frames, 116.f, "FPS");
+    m_time = std::make_shared<ui_plot>("Frame time", frames, 116.f, "ms");
+    m_fps->set_reference(target);
+    m_time->set_reference(1000.f / target);
+    push(m_stats);
+    push(m_fps);
+    push(m_time);
+    push(std::make_shared<ui_checkbox>("Record frames", &m_recording));
+    push(std::make_shared<ui_text>("Last 240 frames, newest on the right. Pause recording and hover to inspect a frame."));
+    push(std::make_shared<ui_button>("Clear history", [this]
+    {
+      m_stats->clear();
+      m_fps->clear();
+      m_time->clear();
+      m_has_previous = false;
+    }));
+  }
+
+  bool think(std::shared_ptr<ui_style> style) override
+  {
+    if (m_recording)
+    {
+      auto now = clock::now();
+      if (m_has_previous)
+      {
+        auto ms = std::chrono::duration<float, std::milli>(now - m_previous).count();
+        if (ms > 0.f)
+        {
+          m_stats->add_frame(ms);
+          m_fps->add_sample(1000.f / ms);
+          m_time->add_sample(ms);
+        }
+      }
+      m_previous = now;
+    }
+    m_has_previous = m_recording;
+    return ui_tab::think(style);
+  }
+};
+
 std::shared_ptr<ui_style> demo_create_style()
 {
   auto style = std::make_shared<ui_style>();
   style->m_accent = ui_color(224, 82, 74, 255);
   style->m_background = ui_color(28, 28, 30, 255);
   style->m_foreground = ui_color(46, 46, 50, 255);
-  style->m_text = ui_color(200, 200, 200, 255);
+  style->m_text = ui_color(224, 224, 228, 255);
+  style->m_font = {"Arial", 14};
+  style->m_title_font = {"Arial", 17, true};
+  style->m_tab_font = {"Arial", 14, true};
+  style->m_value_font = {"Courier New", 14, true};
   style->m_border = ui_color(168, 56, 50, 255);
-  style->m_control_height = 15.f;
-  style->m_padding = 5.f;
+  style->m_control_height = 20.f;
+  style->m_window_title_height = 26.f;
+  style->m_padding = 6.f;
   style->m_window_rounding_enabled = false;
   style->m_window_rounding = 0.08f;
   style->m_window_resize_enabled = true;
@@ -46,19 +109,23 @@ std::shared_ptr<ui_form> demo_create_ui()
   static ui_color node_src_b_color;
   static ui_color node_combine_color;
 
-  auto form = std::make_shared<ui_form>(ui_dimension(30, 30, 800, 400), "Bad UI Demo", 0, false);
+  const ui_font heading("Georgia", 19, true);
+  auto form = std::make_shared<ui_form>(ui_dimension(30, 30, 840, 460), "Bad UI Demo", 0, false);
   {
+    form->push(std::make_shared<demo_performance_tab>());
     auto controls_tab = std::make_shared<ui_tab>("Controls");
     {
       auto controls_group = std::make_shared<ui_group>(false);
       {
         auto basic_group = std::make_shared<ui_group>(true);
         {
-          basic_group->push(std::make_shared<ui_text>("Basic controls"));
+          basic_group->push(std::make_shared<ui_text>("Basic controls", heading));
           basic_group->push(std::make_shared<ui_checkbox>("Notifications", &notifications));
           basic_group->push(std::make_shared<ui_checkbox>("Compact mode", &compact_mode));
           basic_group->push(std::make_shared<ui_separator>("Levels"));
-          basic_group->push(std::make_shared<ui_slider>("Volume", &volume));
+          auto volume_slider = std::make_shared<ui_slider>("Volume", &volume);
+          volume_slider->set_value_font({"Courier New", 17, true});
+          basic_group->push(volume_slider);
           basic_group->push(std::make_shared<ui_slider>("Brightness", &brightness));
           basic_group->push(std::make_shared<ui_separator>());
           basic_group->push(std::make_shared<ui_dropdown>("Mode", mode_items, 3, &mode));
@@ -70,7 +137,7 @@ std::shared_ptr<ui_form> demo_create_ui()
         controls_group->split();
         auto color_group = std::make_shared<ui_group>(true);
         {
-          color_group->push(std::make_shared<ui_text>("Color and actions"));
+          color_group->push(std::make_shared<ui_text>("Color and actions", heading));
           color_group->push(std::make_shared<ui_color_picker>("Accent Color", &demo_color));
           color_group->push(std::make_shared<ui_button>("Reset Color", [] { demo_color = ui_color(255, 132, 92, 255); }));
           color_group->push(std::make_shared<ui_checkbox>("Preview enabled", &notifications));
@@ -79,7 +146,7 @@ std::shared_ptr<ui_form> demo_create_ui()
 
         auto scroll_group = std::make_shared<ui_group>(true);
         {
-          scroll_group->push(std::make_shared<ui_text>("Scrollable demo"));
+          scroll_group->push(std::make_shared<ui_text>("Scrollable demo", heading));
           scroll_group->push(std::make_shared<ui_checkbox>("List item 01", &scroll_items[0]));
           scroll_group->push(std::make_shared<ui_checkbox>("List item 02", &scroll_items[1]));
           scroll_group->push(std::make_shared<ui_checkbox>("List item 03", &scroll_items[2]));
@@ -247,7 +314,9 @@ std::shared_ptr<ui_form> demo_create_ui()
 
     auto colors_tab = std::make_shared<ui_tab>("Colors");
     {
-      colors_tab->push(std::make_shared<ui_text>("Shared color state"));
+      auto title = std::make_shared<ui_text>("Shared color state");
+      title->set_font_size(22);
+      colors_tab->push(title);
       colors_tab->push(std::make_shared<ui_color_picker>("Accent Color", &demo_color));
       colors_tab->push(std::make_shared<ui_checkbox>("Preview enabled", &notifications));
     }

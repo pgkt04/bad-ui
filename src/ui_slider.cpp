@@ -13,42 +13,23 @@ static float clamp_slider_value(float value)
   return value;
 }
 
-// Width reserved right of the track for the value text. ui_draw has no text
-// metrics, so this is a fixed slot sized for "0.00" that scales with the
-// style instead of a measured width.
-//
-static float get_value_slot_width(std::shared_ptr<ui_style> style)
+float ui_slider::value_space(const ui_style& style) const
 {
-  return style->m_control_height * 2.f;
+  return m_show_value ? style.measure_text("0.00", get_value_font(style)) + style.m_padding : 0.f;
 }
 
-static ui_dimension get_slider_area(ui_dimension dimension, std::shared_ptr<ui_style> style, bool show_value)
+float ui_slider::get_row_height(const ui_style& style) const
 {
-  auto label_width = 100.f;
-  auto right_padding = style->m_padding;
-
-  if (show_value)
-    right_padding += get_value_slot_width(style) + style->m_padding;
-
-  if (dimension.m_w <= label_width + right_padding)
-    label_width = 0.f;
-
-  auto width = dimension.m_w - label_width - right_padding;
-
-  if (width < 0.f)
-    width = 0.f;
-
-  return ui_dimension(
-    dimension.m_x + label_width,
-    dimension.m_y,
-    width,
-    style->m_control_height
-  );
+  return m_show_value ? ui_field::get_row_height(style) : ui_object::get_row_height(style);
 }
 
-ui_slider::ui_slider(const char* name, float* value, bool show_value)
+float ui_slider::get_min_width(std::shared_ptr<ui_style> style)
 {
-  m_name = name;
+  return label_width(*style) + value_space(*style) + style->m_padding + 24.f;
+}
+
+ui_slider::ui_slider(const char* name, float* value, bool show_value) : ui_field(name)
+{
   m_value = value;
   m_show_value = show_value;
 }
@@ -62,10 +43,11 @@ bool ui_slider::think(std::shared_ptr<ui_style> style_ptr)
 
 void ui_slider::input(ui_input& input)
 {
-  if (!get_style())
+  auto style = get_style();
+  if (!style)
     return;
 
-  auto slider_area = get_slider_area(get_dimensions(), get_style(), m_show_value);
+  auto slider_area = field_area(*style, value_space(*style));
   auto fresh_press = take_fresh_press(input);
 
   if (!input.mouse.buttons[ui_button_left])
@@ -96,7 +78,7 @@ void ui_slider::render(std::shared_ptr<ui_draw> draw_ptr)
     return;
 
   auto dim = get_dimensions();
-  auto slider_area = get_slider_area(dim, style, m_show_value);
+  auto slider_area = field_area(*style, value_space(*style));
   auto value = clamp_slider_value(*m_value);
 
   // Line style track: thin dim line for the remaining range, thicker accent
@@ -120,12 +102,14 @@ void ui_slider::render(std::shared_ptr<ui_draw> draw_ptr)
   auto tick_x = slider_area.m_x + (slider_area.m_w - tick_w) * value;
   draw_ptr->draw_rectangle(ui_dimension(tick_x, center_y - tick_h * 0.5f, tick_w, tick_h), style->m_accent);
 
-  draw_ptr->draw_text(m_name, dim.m_x, dim.m_y, style->m_text);
+  if (slider_area.m_x > dim.m_x)
+    draw_ptr->draw_text(m_name, dim.m_x, dim.m_y, style->m_text, get_font(*style), dim.m_h);
 
   if (m_show_value)
   {
     char label[16];
     std::snprintf(label, sizeof(label), "%.2f", value);
-    draw_ptr->draw_text(label, slider_area.m_x + slider_area.m_w + style->m_padding, dim.m_y, style->m_text);
+    draw_ptr->draw_text(label, slider_area.m_x + slider_area.m_w + style->m_padding, dim.m_y,
+      style->m_text, get_value_font(*style), dim.m_h);
   }
 }

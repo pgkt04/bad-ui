@@ -130,6 +130,18 @@ void ui_object::set_style(std::shared_ptr<ui_style> style)
   m_style = style;
 }
 
+ui_font ui_object::get_font(const ui_style& style) const
+{
+  auto body = style.m_font.resolve({"Tahoma", 13});
+  return m_font.resolve((style.*m_font_role).resolve(body));
+}
+
+float ui_object::get_row_height(const ui_style& style) const
+{
+  auto height = style.line_height(get_font(style));
+  return height > style.m_control_height ? height : style.m_control_height;
+}
+
 ui_input ui_object::get_input()
 {
   return m_input;

@@ -150,22 +150,6 @@ static void rgb_to_hsv(ui_color color, float fallback_hue, float& hue, float& sa
     hue += 1.f;
 }
 
-static ui_dimension get_picker_button_area(ui_dimension dimension, std::shared_ptr<ui_style> style)
-{
-  auto label_width = 100.f;
-  auto right_padding = style->m_padding;
-
-  if (dimension.m_w <= label_width + right_padding)
-    label_width = 0.f;
-
-  return ui_dimension(
-    dimension.m_x + label_width,
-    dimension.m_y,
-    dimension.m_w - label_width - right_padding,
-    style->m_control_height
-  );
-}
-
 static ui_dimension get_square_area(ui_dimension button_area, std::shared_ptr<ui_style> style)
 {
   auto size = button_area.m_w;
@@ -178,7 +162,7 @@ static ui_dimension get_square_area(ui_dimension button_area, std::shared_ptr<ui
 
   return ui_dimension(
     button_area.m_x,
-    button_area.m_y + style->m_control_height + style->m_padding,
+    button_area.m_y + button_area.m_h + style->m_padding,
     size,
     size
   );
@@ -320,9 +304,8 @@ static void draw_color_swatch(std::shared_ptr<ui_draw> draw_ptr, ui_dimension ar
   }
 }
 
-ui_color_picker::ui_color_picker(const char* name, ui_color* color)
+ui_color_picker::ui_color_picker(const char* name, ui_color* color) : ui_field(name)
 {
-  m_name = name;
   m_color = color;
   m_open = false;
   m_pressed = false;
@@ -358,7 +341,7 @@ void ui_color_picker::input(ui_input& input)
   if (!style || !m_color)
     return;
 
-  auto button_area = get_picker_button_area(get_dimensions(), style);
+  auto button_area = field_area(*style);
   auto square_area = get_square_area(button_area, style);
   auto hue_area = get_hue_area(square_area, style);
   auto alpha_area = get_alpha_area(hue_area, style);
@@ -455,16 +438,18 @@ void ui_color_picker::render(std::shared_ptr<ui_draw> draw_ptr)
     return;
 
   auto dim = get_dimensions();
-  auto button_area = get_picker_button_area(dim, style);
+  auto button_area = field_area(*style);
   auto swatch = ui_dimension(button_area.m_x + style->m_padding, button_area.m_y + 2.f, style->m_control_height * 2.f, button_area.m_h - 4.f);
   char hex[16];
   std::snprintf(hex, sizeof(hex), "#%02X%02X%02X%02X", channel_int(m_color->m_r), channel_int(m_color->m_g), channel_int(m_color->m_b), channel_int(m_color->m_a));
 
-  draw_ptr->draw_text(m_name, dim.m_x, dim.m_y, style->m_text);
+  if (button_area.m_x > dim.m_x)
+    draw_ptr->draw_text(m_name, dim.m_x, dim.m_y, style->m_text, get_font(*style), dim.m_h);
   draw_ptr->draw_rectangle(button_area, style->m_foreground);
   draw_color_swatch(draw_ptr, swatch, *m_color);
-  draw_ptr->draw_text(hex, swatch.m_x + swatch.m_w + style->m_padding, button_area.m_y, style->m_text);
-  draw_ptr->draw_chevron(ui_dimension(button_area.m_x + button_area.m_w - style->m_control_height, button_area.m_y, style->m_control_height, button_area.m_h), m_open, style->m_text);
+  draw_ptr->draw_text(hex, swatch.m_x + swatch.m_w + style->m_padding, button_area.m_y,
+    style->m_text, get_value_font(*style), dim.m_h);
+  draw_ptr->draw_chevron(ui_dimension(button_area.m_x + button_area.m_w - dim.m_h, dim.m_y, dim.m_h, dim.m_h), m_open, style->m_text);
 
   if (!m_open)
     return;
@@ -539,12 +524,6 @@ void ui_color_picker::render(std::shared_ptr<ui_draw> draw_ptr)
 
 float ui_color_picker::get_min_width(std::shared_ptr<ui_style> style)
 {
-  // Label column, swatch, hex text (#RRGGBBAA at ~8px per character) and the
-  // open/close arrow. Mirrors the fixed offsets used in render.
-  auto label_width = 100.f;
-  auto swatch = style->m_padding + style->m_control_height * 2.f;
-  auto hex = style->m_padding + 9.f * 8.f;
-  auto arrow = style->m_control_height + style->m_padding;
-
-  return label_width + swatch + hex + arrow;
+  auto hex = style->measure_text("#DDDDDDDD", get_value_font(*style));
+  return label_width(*style) + style->m_control_height * 2.f + hex + get_row_height(*style) + style->m_padding * 4.f;
 }

@@ -6,10 +6,6 @@
 #include <cstring>
 #include <vector>
 
-/// Implementing a text size calculator may come in great use!
-/// https://github.com/ocornut/imgui/blob/417ac68f82912ae4291e8e9b05abf38877a64b83/imgui_draw.cpp#L2769
-/// ImGui implementation as reference
-
 class ui_draw
 {
 public:
@@ -52,8 +48,11 @@ public:
     impl_draw_rectangle(dimension, color);
   }
 
-  void draw_text(const char* text, float x, float y, ui_color color)
+  void draw_text(const char* text, float x, float y, ui_color color, ui_font font = {}, float row_height = 0.f)
   {
+    if (!text || !*text)
+      return;
+
     ui_dimension clip;
 
     if (get_clip(clip))
@@ -68,6 +67,9 @@ public:
         return;
     }
 
+    auto height = line_height(font);
+    if (row_height > height)
+      y += std::floor((row_height - height) * 0.5f);
     impl_draw_text(text, x, y, color);
   }
 
@@ -144,14 +146,17 @@ public:
     }
   }
 
-  // Text width in pixels. Backends with real font metrics override
-  // impl_measure_text; the default is a rough 8px-per-character estimate.
-  //
-  float measure_text(const char* text)
+  float line_height(ui_font font)
   {
-    if (!text)
+    return apply_font(font.resolve({"Tahoma", 13}));
+  }
+
+  float measure_text(const char* text, ui_font font = {})
+  {
+    if (!text || !*text)
       return 0.f;
 
+    line_height(font);
     return impl_measure_text(text);
   }
 
@@ -198,6 +203,12 @@ protected:
   virtual void impl_draw_line(float x0, float y0, float x1, float y1, ui_color color) = 0;
   virtual void impl_draw_rectangle(ui_dimension dimension, ui_color color) = 0;
   virtual void impl_draw_text(const char* text, float x, float y, ui_color color) = 0;
+
+  // Select the face for both text calls and return its single-line height.
+  virtual float apply_font(ui_font font)
+  {
+    return static_cast<float>(font.m_size + 2);
+  }
 
   virtual float impl_measure_text(const char* text)
   {
